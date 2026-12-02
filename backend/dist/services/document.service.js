@@ -8,6 +8,8 @@ exports.getAllDocsByCategory = getAllDocsByCategory;
 exports.createDoc = createDoc;
 exports.deleteDoc = deleteDoc;
 exports.checkDocOwnership = checkDocOwnership;
+exports.getDocWithOwner = getDocWithOwner;
+exports.checkDocFileOwnership = checkDocFileOwnership;
 const database_js_1 = require("../config/database.js");
 async function createDocCategory(lecturerId, name) {
     const row = await (0, database_js_1.queryOne)('INSERT INTO doc_categories (name, lecturer_id) VALUES ($1, $2) RETURNING *', [name, lecturerId]);
@@ -44,6 +46,19 @@ async function deleteDoc(docId) {
 }
 async function checkDocOwnership(lecturerId, docCategoryId) {
     const row = await (0, database_js_1.queryOne)('SELECT 1 FROM doc_categories WHERE id = $1 AND lecturer_id = $2', [docCategoryId, lecturerId]);
+    return !!row;
+}
+async function getDocWithOwner(docId) {
+    return (0, database_js_1.queryOne)(`SELECT d.id, d.file_name, d.doc_category_id, dc.lecturer_id
+     FROM docs d
+     JOIN doc_categories dc ON d.doc_category_id = dc.id
+     WHERE d.id = $1`, [docId]);
+}
+async function checkDocFileOwnership(lecturerId, docId) {
+    const row = await (0, database_js_1.queryOne)(`SELECT 1
+     FROM docs d
+     JOIN doc_categories dc ON d.doc_category_id = dc.id
+     WHERE d.id = $1 AND dc.lecturer_id = $2`, [docId, lecturerId]);
     return !!row;
 }
 //# sourceMappingURL=document.service.js.map

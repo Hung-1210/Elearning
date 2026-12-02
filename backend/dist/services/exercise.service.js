@@ -14,6 +14,7 @@ exports.getAttachFilesOfExercise = getAttachFilesOfExercise;
 exports.getOrCreateSubmittedExercise = getOrCreateSubmittedExercise;
 exports.attachFileToSubmittedExercise = attachFileToSubmittedExercise;
 exports.getSubmittedExerciseFiles = getSubmittedExerciseFiles;
+exports.getSubmittedExerciseFileById = getSubmittedExerciseFileById;
 exports.deleteSubmittedExerciseFile = deleteSubmittedExerciseFile;
 exports.unsubmitExercise = unsubmitExercise;
 exports.markExerciseAsSubmitted = markExerciseAsSubmitted;
@@ -114,6 +115,12 @@ async function getSubmittedExerciseFiles(exerciseId, studentId) {
      FROM submitted_exercise_attach_file seaf
      JOIN submitted_exercises se ON seaf.submitted_exercises_id = se.id
      WHERE se.exercise_id = $1 AND se.student_id = $2`, [exerciseId, studentId]);
+}
+async function getSubmittedExerciseFileById(fileId, studentId, exerciseId) {
+    return (0, database_js_1.queryOne)(`SELECT seaf.*
+     FROM submitted_exercise_attach_file seaf
+     JOIN submitted_exercises se ON seaf.submitted_exercises_id = se.id
+     WHERE seaf.id = $1 AND se.student_id = $2 AND se.exercise_id = $3`, [fileId, studentId, exerciseId]);
 }
 async function deleteSubmittedExerciseFile(fileId, studentId, exerciseId) {
     await (0, database_js_1.query)(`DELETE FROM submitted_exercise_attach_file

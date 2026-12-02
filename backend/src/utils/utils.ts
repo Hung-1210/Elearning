@@ -1,24 +1,33 @@
+import crypto from 'node:crypto';
 import path from 'path';
 
 export default class Utils {
-  static generateRandomPassword(length = 8): string {
+  /** Cryptographically secure random password generator (crypto.randomInt + Fisher-Yates) */
+  static generateRandomPassword(length = 10): string {
     const lowercase = 'abcdefghijklmnopqrstuvwxyz';
     const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     const numbers = '0123456789';
     const special = '!@#$%^&';
     const all = lowercase + uppercase + numbers + special;
 
-    let password =
-      lowercase[Math.floor(Math.random() * lowercase.length)] +
-      uppercase[Math.floor(Math.random() * uppercase.length)] +
-      numbers[Math.floor(Math.random() * numbers.length)] +
-      special[Math.floor(Math.random() * special.length)];
+    const chars: string[] = [
+      lowercase[crypto.randomInt(lowercase.length)],
+      uppercase[crypto.randomInt(uppercase.length)],
+      numbers[crypto.randomInt(numbers.length)],
+      special[crypto.randomInt(special.length)],
+    ];
 
-    for (let i = 4; i < length; i++) {
-      password += all[Math.floor(Math.random() * all.length)];
+    for (let i = 4; i < Math.max(length, 8); i++) {
+      chars.push(all[crypto.randomInt(all.length)]);
     }
 
-    return password.split('').sort(() => Math.random() - 0.5).join('');
+    // Fisher-Yates shuffle with CSPRNG
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+
+    return chars.join('');
   }
 
   static formatFileName(name: string): string {

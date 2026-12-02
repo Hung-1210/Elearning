@@ -7,14 +7,15 @@ import {
 } from 'react-icons/fi';
 import { MdOutlinePanTool, MdPanTool, MdPushPin, MdOutlinePushPin } from 'react-icons/md';
 import { useAuthStore } from '../../store/authStore';
-import { attendanceApi, meetingApi } from '../../api';
+import { attendanceApi, meetingApi, BACKEND_ORIGIN } from '../../api';
+import { refreshAccessTokenSingleFlight } from '../../api/axios';
 import type { AttendanceRecord, AttendanceSession } from '../../types';
 import {
   LecturerAttendanceSidePanel,
   StudentAttendanceFloatingCard,
 } from './MeetingAttendancePanel';
 
-const SOCKET_URL = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:3001';
+const SOCKET_URL = BACKEND_ORIGIN;
 const ICE_SERVERS: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
 // ── Types ────────────────────────────────────────────────────
@@ -356,14 +357,33 @@ export default function MeetingRoom() {
       setMicOn(hasRealAudio);
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-      // Connect socket
-      const sock = io(SOCKET_URL, { withCredentials: true });
+      // Connect socket with dynamic JWT auth callback (always uses freshest token on reconnect)
+      let triedSocketRefresh = false;
+      const sock = io(SOCKET_URL, {
+        withCredentials: true,
+        auth: (cb) => cb({ token: useAuthStore.getState().accessToken }),
+      });
       socketRef.current = sock;
 
       sock.on('connect', () => {
         if (!mounted) return;
-        // Join room with socket.id as the signaling ID, plus user info for display
-        sock.emit('join-room', meetingCode, user?.userId?.toString() || sock.id, user?.name || 'Ẩn danh');
+        triedSocketRefresh = false;
+        // Identity is verified from JWT on server; only room code is required
+        sock.emit('join-room', meetingCode);
+      });
+
+      sock.on('connect_error', async (err) => {
+        if (!mounted) return;
+        if (!triedSocketRefresh) {
+          triedSocketRefresh = true;
+          const refreshed = await refreshAccessTokenSingleFlight();
+          if (!mounted) return;
+          if (refreshed.status === 'ok') {
+            sock.connect();
+            return;
+          }
+        }
+        setRoomEndedMessage(err?.message || 'Phiên đăng nhập không hợp lệ để vào phòng học.');
       });
 
       sock.on('room-ended', (payload?: { message?: string }) => {

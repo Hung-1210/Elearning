@@ -3,6 +3,41 @@ import type { PoolClient } from 'pg';
 import { query, queryOne, withTransaction } from '../../config/database.js';
 import { HttpError } from '../../utils/http-error.js';
 
+export type PenaltyMode = 'none' | 'percent_25' | 'percent_50' | 'zero' | 'custom';
+
+export function computeFinalScore(rawScore: number | null | undefined, penaltyScore: number | null | undefined): number {
+  const raw = Number(rawScore ?? 0);
+  const pen = Math.max(0, Number(penaltyScore ?? 0));
+  return Math.max(0, Math.round((raw - pen) * 100) / 100);
+}
+
+export function resolvePenaltyScore(
+  rawScore: number,
+  mode: PenaltyMode,
+  customPenalty?: number,
+): number {
+  const safeRaw = Math.max(0, Number(rawScore || 0));
+  switch (mode) {
+    case 'none':
+      return 0;
+    case 'percent_25':
+      return Math.round(safeRaw * 0.25 * 100) / 100;
+    case 'percent_50':
+      return Math.round(safeRaw * 0.5 * 100) / 100;
+    case 'zero':
+      return Math.round(safeRaw * 100) / 100;
+    case 'custom': {
+      const val = Number(customPenalty);
+      if (!Number.isFinite(val) || val < 0) {
+        throw new HttpError(400, 'Số điểm trừ tùy chỉnh phải là số không âm');
+      }
+      return Math.round(val * 100) / 100;
+    }
+    default:
+      throw new HttpError(400, 'Chế độ trừ điểm vi phạm không hợp lệ');
+  }
+}
+
 let auditSchemaReady = false;
 export async function ensureGradingAuditSchema() {
   if (auditSchemaReady) return;
@@ -20,11 +55,15 @@ export async function ensureGradingAuditSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_grade_audit_attempt
       ON attempt_grade_audit_logs(attempt_id, created_at DESC);
+    ALTER TABLE exam_attempts
+      ADD COLUMN IF NOT EXISTS penalty_score NUMERIC(6,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS penalty_mode VARCHAR(24) NOT NULL DEFAULT 'none';
   `);
   auditSchemaReady = true;
 }
 
 export async function listAttemptsForGrading(examId: number) {
+  await ensureGradingAuditSchema();
   const exam = await queryOne<any>(
     `SELECT e.id, e.class_id, c.name AS class_name, e.name, e.duration_minutes, e.result_visibility, e.allow_review,
             (SELECT COUNT(*) FROM classes_n_students cs WHERE cs.class_id = e.class_id)::int AS total_enrolled,
@@ -40,7 +79,10 @@ export async function listAttemptsForGrading(examId: number) {
     `SELECT a.id AS attempt_id, u.id AS student_id, u.name AS student_name,
             COALESCE(ul.login_id, '') AS login_id,
             a.status, a.total_score, a.max_score,
-            a.grading_status, a.submitted_at, a.started_at, a.submit_reason, a.review_verdict,
+            COALESCE(a.penalty_score, 0)::numeric AS penalty_score,
+            COALESCE(a.penalty_mode, 'none') AS penalty_mode,
+            a.grading_status, a.submitted_at, a.started_at, a.submit_reason,
+            a.review_verdict, a.review_note,
             (SELECT COALESCE(SUM(aa.score), 0)
                FROM attempt_answers aa
                JOIN exam_questions eq ON eq.id = aa.exam_question_id
@@ -59,7 +101,9 @@ export async function listAttemptsForGrading(examId: number) {
   );
 
   const submissions = rows.map((r) => {
-    const totalScore = Number(r.total_score ?? 0);
+    const rawScore = Number(r.total_score ?? 0);
+    const penaltyScore = Math.max(0, Number(r.penalty_score ?? 0));
+    const finalScore = computeFinalScore(rawScore, penaltyScore);
     return {
       attempt_id: String(r.attempt_id),
       student_id: String(r.student_id),
@@ -70,13 +114,17 @@ export async function listAttemptsForGrading(examId: number) {
       submit_reason: r.submit_reason,
       objective_score: Number(r.objective_score ?? 0),
       essay_score: Number(r.essay_score ?? 0),
-      total_score: totalScore,
+      raw_score: rawScore,
+      penalty_score: penaltyScore,
+      penalty_mode: (r.penalty_mode ?? 'none') as PenaltyMode,
+      total_score: finalScore,
       max_score: Number(r.max_score ?? exam.max_score ?? 0),
-      final_score: totalScore,
+      final_score: finalScore,
       grading_status: r.grading_status,
       status: r.grading_status === 'graded' ? 'graded' : 'submitted',
       violations_count: Number(r.violation_count ?? 0),
       review_verdict: r.review_verdict,
+      review_note: r.review_note ?? null,
       needs_manual_grading: r.grading_status === 'needs_manual',
     };
   });
@@ -231,9 +279,26 @@ async function recalculateAttemptTotals(client: PoolClient, attemptId: number) {
     [attemptId],
   );
   const remaining = totals.rows[0].remaining_manual;
+  const rawTotal = Number(totals.rows[0].total ?? 0);
+
+  // Giữ đồng bộ điểm trừ nếu đang áp dụng tỷ lệ % hoặc hủy bài; giữ nguyên nếu là số điểm trừ tùy chỉnh
+  const penRow = (
+    await client.query<{ penalty_mode: string | null; penalty_score: string | null }>(
+      `SELECT penalty_mode, penalty_score FROM exam_attempts WHERE id = $1`,
+      [attemptId],
+    )
+  ).rows[0];
+  const mode = (penRow?.penalty_mode ?? 'none') as PenaltyMode;
+  const nextPenalty =
+    mode === 'percent_25' || mode === 'percent_50' || mode === 'zero'
+      ? resolvePenaltyScore(rawTotal, mode)
+      : Number(penRow?.penalty_score ?? 0);
+
   await client.query(
-    `UPDATE exam_attempts SET total_score = $2, grading_status = $3, graded_at = NOW() WHERE id = $1`,
-    [attemptId, totals.rows[0].total, remaining > 0 ? 'needs_manual' : 'graded'],
+    `UPDATE exam_attempts
+        SET total_score = $2, penalty_score = $3, grading_status = $4, graded_at = NOW()
+      WHERE id = $1`,
+    [attemptId, rawTotal, nextPenalty, remaining > 0 ? 'needs_manual' : 'graded'],
   );
 }
 

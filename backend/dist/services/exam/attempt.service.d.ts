@@ -12,6 +12,25 @@ export declare function saveAnswer(attemptId: number, examQuestionId: number, pa
     filePath?: string;
     isFlagged?: boolean;
 }): Promise<void>;
+/** Tải lên tệp bài làm cho câu hỏi thuộc loại `file_upload`. */
+export declare function uploadAnswerFile(attemptId: number, examQuestionId: number, file: {
+    originalname: string;
+    buffer: Buffer;
+    size?: number;
+}): Promise<{
+    filePath: string;
+    fileName: string;
+    sizeBytes: number;
+}>;
+/** Đọc tệp bài làm đính kèm (cho phép chủ bài thi hoặc giảng viên/trợ giảng phụ trách lớp). */
+export declare function getAnswerFileForDownload(attemptId: number, examQuestionId: number, requester: {
+    userId: number;
+    role?: string;
+}): Promise<{
+    buffer: Buffer<ArrayBufferLike>;
+    fileName: string;
+    filePath: string;
+}>;
 export declare function submitAttempt(attemptId: number, reason: 'manual' | 'time_up' | 'proctoring' | 'lecturer'): Promise<any>;
 export declare function autoSubmitExpiredAttempts(): Promise<number>;
 //# sourceMappingURL=attempt.service.d.ts.map

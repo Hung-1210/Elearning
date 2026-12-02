@@ -3,6 +3,7 @@ import { query, queryOne } from '../../config/database.js';
 import { HttpError } from '../../utils/http-error.js';
 import { BEHAVIOR_META, cameraGapThresholdMs, resolveProctoringSettings, type BehaviorType } from './policy.js';
 import { mapSettingsRow } from '../exam/exam.service.js';
+import { computeFinalScore, ensureGradingAuditSchema } from '../exam/grading.service.js';
 
 export interface BehaviorStat {
   type: BehaviorType;
@@ -104,6 +105,7 @@ function buildViolationDetails(row: any) {
 
 /** Danh sách vi phạm + thống kê thật từ DB cho trang Nhật ký Vi phạm. */
 export async function listExamViolations(examId: number, filters: { onlyFlagged?: boolean }) {
+  await ensureGradingAuditSchema();
   const exam = await queryOne<any>(
     `SELECT e.id, e.class_id, c.name AS class_name, e.name, e.duration_minutes, e.start_time, e.end_time,
             (SELECT COUNT(*) FROM classes_n_students cs WHERE cs.class_id = e.class_id)::int AS total_enrolled
@@ -237,9 +239,34 @@ export async function listExamViolations(examId: number, filters: { onlyFlagged?
     [examId],
   );
 
+  const attemptSummaryRows = await query<any>(
+    `SELECT a.id AS attempt_id, a.total_score, a.max_score,
+            COALESCE(a.penalty_score, 0)::numeric AS penalty_score,
+            COALESCE(a.penalty_mode, 'none') AS penalty_mode,
+            a.review_verdict, a.review_note
+       FROM exam_attempts a
+      WHERE a.exam_id = $1`,
+    [examId],
+  );
+  const attempt_summaries = attemptSummaryRows.map((a) => {
+    const rawScore = Number(a.total_score ?? 0);
+    const penaltyScore = Math.max(0, Number(a.penalty_score ?? 0));
+    return {
+      attempt_id: String(a.attempt_id),
+      raw_score: rawScore,
+      max_score: Number(a.max_score ?? 0),
+      penalty_score: penaltyScore,
+      penalty_mode: a.penalty_mode ?? 'none',
+      final_score: computeFinalScore(rawScore, penaltyScore),
+      review_verdict: a.review_verdict ?? 'unreviewed',
+      review_note: a.review_note ?? null,
+    };
+  });
+
   return {
     exam,
     violations,
+    attempt_summaries,
     analytics: {
       total_events: rows.length,
       active_events: totalActive,

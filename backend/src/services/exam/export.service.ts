@@ -100,11 +100,14 @@ export async function buildGradingExport(examId: number, format: 'xlsx' | 'csv')
     'Hình thức nộp bài',
     'Điểm trắc nghiệm',
     'Điểm tự luận / tệp',
-    'Tổng điểm',
+    'Điểm bài làm',
+    'Điểm trừ vi phạm',
+    'Điểm chính thức',
     'Điểm tối đa',
     'Trạng thái chấm',
     'Số cảnh báo AI',
     'Kết luận hậu kiểm',
+    'Ghi chú hậu kiểm',
   ];
 
   const dataRows = submissions.map((s: any, idx: number) => [
@@ -116,11 +119,14 @@ export async function buildGradingExport(examId: number, format: 'xlsx' | 'csv')
     formatSubmitReasonVi(s.submit_reason),
     Number(s.objective_score ?? 0),
     Number(s.essay_score ?? 0),
-    Number(s.total_score ?? 0),
+    Number(s.raw_score ?? s.total_score ?? 0),
+    Number(s.penalty_score ?? 0),
+    Number(s.final_score ?? s.total_score ?? 0),
     Number(s.max_score ?? exam.max_score ?? 0),
     formatGradingStatusVi(s.grading_status),
     Number(s.violations_count ?? 0),
     formatVerdictVi(s.review_verdict),
+    s.review_note || '',
   ]);
 
   const slug = sanitizeFileSlug(exam.name || `exam-${examId}`);
@@ -166,11 +172,14 @@ export async function buildGradingExport(examId: number, format: 'xlsx' | 'csv')
           { wch: 32 },
           { wch: 16 },
           { wch: 16 },
-          { wch: 12 },
+          { wch: 14 },
+          { wch: 16 },
+          { wch: 14 },
           { wch: 12 },
           { wch: 18 },
           { wch: 14 },
           { wch: 20 },
+          { wch: 30 },
         ],
       },
     },

@@ -1,9 +1,10 @@
 // src/routes/face-attendance.routes.ts
-import { Router, type Request, type Response, type NextFunction } from 'express';
+import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { HttpError, sendError } from '../utils/http-error.js';
 import { requireLogin, requireLecturer, requireStudent } from '../middleware/auth.middleware.js';
 import { requireClassOwnership } from '../middleware/class-access.middleware.js';
+import { createRateLimiter } from '../middleware/security.middleware.js';
 import * as faceProfileService from '../services/face-profile.service.js';
 import * as attendanceService from '../services/attendance.service.js';
 
@@ -16,25 +17,13 @@ const router = Router();
 const ok = (res: Response, data: unknown, status = 200) =>
   res.status(status).json({ success: true, data });
 
-// Rate limiter nhẹ cho các endpoint gọi AI
-const rateBuckets = new Map<string, number[]>();
+// Rate limiter có dọn bộ nhớ định kỳ cho các endpoint gọi AI
 function rateLimit(opts: { windowMs: number; max: number; key: (req: Request) => string }) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const k = opts.key(req);
-    const now = Date.now();
-    const cutoff = now - opts.windowMs;
-    const prev = (rateBuckets.get(k) ?? []).filter((t) => t > cutoff);
-    if (prev.length >= opts.max) {
-      res.status(429).json({
-        success: false,
-        error: 'Thao tác quá nhanh, vui lòng thử lại sau giây lát.',
-      });
-      return;
-    }
-    prev.push(now);
-    rateBuckets.set(k, prev);
-    next();
-  };
+  return createRateLimiter({
+    windowMs: opts.windowMs,
+    max: opts.max,
+    keyGenerator: opts.key,
+  });
 }
 
 // ===========================================================================

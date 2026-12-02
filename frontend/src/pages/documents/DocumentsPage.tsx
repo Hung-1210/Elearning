@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { documentApi, classApi } from '../../api';
+import { documentApi, classApi, openProtectedFile } from '../../api';
 import type { ClassInfo, DocCategoryRaw } from '../../types';
 import Sidebar, { MobileMenuButton } from '../../components/layout/Sidebar';
 import { useLayoutStore } from '../../store/layoutStore';
@@ -14,8 +14,6 @@ interface CategoryGroup {
   name: string;
   docs: DocItem[];
 }
-
-const BACKEND_URL = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:3001';
 
 export default function DocumentsPage() {
   const [classes, setClasses] = useState<ClassInfo[]>([]);
@@ -162,10 +160,6 @@ export default function DocumentsPage() {
   const getDisplayFileName = (pathName: string) => {
     const raw = pathName.includes('/') ? pathName.split('/')[1] : pathName;
     return raw.includes('-') ? raw.substring(raw.indexOf('-') + 1) : raw;
-  };
-
-  const getFileUrl = (pathName: string) => {
-    return `${BACKEND_URL}/uploads/${pathName}`;
   };
 
   // Filter categories and docs by search keyword
@@ -379,9 +373,11 @@ export default function DocumentsPage() {
                                   }}
                                 >
                                   <a
-                                    href={getFileUrl(doc.file_name)}
-                                    target="_blank"
-                                    rel="noreferrer"
+                                    href="#open-doc"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      void openProtectedFile(doc.file_name);
+                                    }}
                                     style={{
                                       display: 'flex',
                                       alignItems: 'center',

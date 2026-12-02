@@ -11,20 +11,33 @@ exports.testConnection = testConnection;
 const pg_1 = require("pg");
 const dotenv_1 = __importDefault(require("dotenv"));
 dotenv_1.default.config();
-const poolConfig = {
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT || '5432'),
-    database: process.env.DB_NAME || 'elearning',
-    user: process.env.DB_USER || 'postgres',
-    password: process.env.DB_PASSWORD,
-    max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 2000,
-};
+const useSsl = process.env.DB_SSL === 'true';
+const poolConfig = process.env.DATABASE_URL
+    ? {
+        connectionString: process.env.DATABASE_URL,
+        ssl: useSsl
+            ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
+            : undefined,
+        max: Number(process.env.DB_POOL_MAX || 10),
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+    }
+    : {
+        host: process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.DB_PORT || '5432', 10),
+        database: process.env.DB_NAME || 'elearning',
+        user: process.env.DB_USER || 'postgres',
+        password: process.env.DB_PASSWORD,
+        ssl: useSsl
+            ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
+            : undefined,
+        max: Number(process.env.DB_POOL_MAX || 10),
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+    };
 exports.pool = new pg_1.Pool(poolConfig);
 exports.pool.on('error', (err) => {
-    console.error('Unexpected error on idle PostgreSQL client', err);
-    process.exit(-1);
+    console.error('Unexpected error on idle PostgreSQL client:', err.message);
 });
 async function query(text, params) {
     const client = await exports.pool.connect();

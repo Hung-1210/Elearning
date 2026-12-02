@@ -7,6 +7,7 @@ exports.getAllLecturerClasses = getAllLecturerClasses;
 exports.getAllStudentClasses = getAllStudentClasses;
 exports.getClassById = getClassById;
 exports.checkClassExists = checkClassExists;
+exports.checkLecturerOwnsClass = checkLecturerOwnsClass;
 exports.checkUserAccessToClass = checkUserAccessToClass;
 exports.joinClassWithInviteCode = joinClassWithInviteCode;
 exports.toggleClassInviteStatus = toggleClassInviteStatus;
@@ -16,6 +17,7 @@ exports.getClassAttachFiles = getClassAttachFiles;
 exports.attachFileToClass = attachFileToClass;
 exports.removeAttachFileFromClass = removeAttachFileFromClass;
 const database_js_1 = require("../config/database.js");
+const ingestion_service_js_1 = require("./ai/ingestion.service.js");
 async function createClass(lecturerId, name) {
     const row = await (0, database_js_1.queryOne)(`INSERT INTO classes (name, lecturer_id)
      VALUES ($1, $2)
@@ -40,7 +42,8 @@ async function getAllLecturerClasses(lecturerId) {
      ORDER BY c.id DESC`, [lecturerId]);
 }
 async function getAllStudentClasses(studentId) {
-    return (0, database_js_1.query)(`SELECT c.*,
+    return (0, database_js_1.query)(`SELECT c.id, c.name, c.lecturer_id, c.is_open_students,
+            '' AS invite_code_students,
             u.name AS lecturer_name,
             COUNT(DISTINCT cs2.student_id) AS member_count
      FROM classes c
@@ -64,10 +67,17 @@ async function checkClassExists(classId) {
     const row = await (0, database_js_1.queryOne)('SELECT id FROM classes WHERE id = $1', [classId]);
     return !!row;
 }
+async function checkLecturerOwnsClass(lecturerId, classId) {
+    const owns = await (0, database_js_1.queryOne)(`SELECT 1 FROM classes c
+     WHERE c.id = $1 AND (
+       c.lecturer_id = $2
+       OR EXISTS (SELECT 1 FROM class_collaborators cc WHERE cc.class_id = c.id AND cc.lecturer_id = $2)
+     )`, [classId, lecturerId]);
+    return !!owns;
+}
 async function checkUserAccessToClass(userId, classId) {
-    // Is lecturer of class?
-    const isLecturer = await (0, database_js_1.queryOne)('SELECT 1 FROM classes WHERE id = $1 AND lecturer_id = $2', [classId, userId]);
-    if (isLecturer)
+    // Is lecturer or collaborator of class?
+    if (await checkLecturerOwnsClass(userId, classId))
         return true;
     // Is student in class?
     const isStudent = await (0, database_js_1.queryOne)('SELECT 1 FROM classes_n_students WHERE class_id = $1 AND student_id = $2', [classId, userId]);
@@ -117,6 +127,9 @@ async function getClassAttachFiles(classId) {
 }
 async function attachFileToClass(classId, docId) {
     await (0, database_js_1.query)('INSERT INTO class_attach_files (class_id, doc_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [classId, docId]);
+    void (0, ingestion_service_js_1.enqueueDocumentIngestion)(docId).catch((err) => {
+        console.warn(`[ai-ingest] Không thể xếp hàng index cho doc #${docId}:`, err?.message);
+    });
 }
 async function removeAttachFileFromClass(classId, docId) {
     await (0, database_js_1.query)('DELETE FROM class_attach_files WHERE class_id = $1 AND doc_id = $2', [classId, docId]);

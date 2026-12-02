@@ -19,6 +19,7 @@ export interface ProctoringSettings {
     enabled: boolean;
     verifyIdentity: boolean;
     detectIdentitySwap: boolean;
+    requireFaceProfile?: boolean;
     identityRecheckIntervalSec: number;
     identityThreshold: number;
     detectNoFace: boolean;
@@ -65,32 +66,53 @@ export declare const HEAD_PRESETS: {
 };
 export declare const GAZE_PRESETS: {
     readonly relaxed: {
-        readonly gazeYawThresholdDeg: 40;
+        readonly gazeYawThresholdDeg: 26;
         readonly gazePitchThresholdDeg: 30;
-        readonly gazeMinDurationMs: 3000;
+        readonly gazeMinDurationMs: 2500;
     };
     readonly normal: {
-        readonly gazeYawThresholdDeg: 30;
-        readonly gazePitchThresholdDeg: 22;
-        readonly gazeMinDurationMs: 2000;
+        readonly gazeYawThresholdDeg: 20;
+        readonly gazePitchThresholdDeg: 26;
+        readonly gazeMinDurationMs: 1500;
     };
     readonly strict: {
-        readonly gazeYawThresholdDeg: 22;
-        readonly gazePitchThresholdDeg: 15;
-        readonly gazeMinDurationMs: 1500;
+        readonly gazeYawThresholdDeg: 16;
+        readonly gazePitchThresholdDeg: 22;
+        readonly gazeMinDurationMs: 1000;
     };
 };
 /** Preset tổng (nút "Nhẹ nhàng / Cân bằng / Nghiêm ngặt" ở đầu Bước 3). FE lấy qua API, không hardcode. */
 export declare const EXAM_PRESETS: Record<'relaxed' | 'balanced' | 'strict', Partial<ProctoringSettings>>;
 export declare const DEFAULT_SETTINGS: ProctoringSettings;
 /**
- * Chuẩn hóa input từ FE trước khi ghi DB: điền ngưỡng số từ preset (nếu sensitivity != custom)
- * và ép mọi giá trị vào khoảng hợp lệ (khớp CHECK trong SQL).
+ * Chuẩn hóa input từ FE trước khi ghi DB: điền ngưỡng số từ preset (nếu sensitivity != custom),
+ * ánh xạ tên mức nhạy cũ (low/medium/high -> relaxed/normal/strict) và ép mọi giá trị vào
+ * khoảng hợp lệ (khớp 100% CHECK constraint trong 002_exam_module.sql).
  */
 export declare function resolveProctoringSettings(input: Partial<ProctoringSettings>): ProctoringSettings;
 export type BBox = [number, number, number, number];
+/**
+ * Trạng thái từng module của AI (contract `proctoring.analyze.v2`):
+ *  ok            : chạy xong, có số liệu
+ *  not_requested : Node không yêu cầu module này ở frame này
+ *  no_face       : cần khuôn mặt nhưng không thấy (KHÔNG phải lỗi AI)
+ *  unavailable   : model không load được
+ *  error         : module lỗi khi chạy
+ *  skipped_face_unavailable : bị bỏ qua vì face detector lỗi
+ */
+export type AiModuleStatus = 'ok' | 'not_requested' | 'no_face' | 'unavailable' | 'error' | 'skipped_face_unavailable';
 export interface AiAnalysis {
-    faceCount: number;
+    requestId: string;
+    moduleStatus: {
+        face: AiModuleStatus;
+        identity: AiModuleStatus;
+        headPose: AiModuleStatus;
+        gaze: AiModuleStatus;
+        objects: AiModuleStatus;
+    };
+    moduleErrors: Record<string, string>;
+    /** null = KHÔNG BIẾT (face detector không chạy/lỗi). 0 = chạy xong và không thấy mặt. */
+    faceCount: number | null;
     /** Khuôn mặt chính = lớn nhất. null nếu không có mặt hoặc detector face không chạy. */
     primary: null | {
         bbox: BBox;
@@ -110,7 +132,14 @@ export interface AiAnalysis {
         conf: number;
         bbox: BBox;
     }>;
+    inferenceStartedAt: string;
+    completedAt: string;
+    inferenceMs: number;
+    modelVersions: Record<string, string | null>;
+    timingsMs: Record<string, number>;
 }
+/** Module nào được yêu cầu mà không ra kết quả hợp lệ (unavailable/error) => AI degraded. */
+export declare function degradedModules(a: AiAnalysis, run: RunFlags): string[];
 /** Detector nào thực sự được yêu cầu chạy ở frame này (chỉ chạy cái cần => tiết kiệm GPU/CPU). */
 export interface RunFlags {
     face: boolean;
@@ -119,7 +148,7 @@ export interface RunFlags {
     objects: boolean;
     identity: boolean;
 }
-export declare function buildRunFlags(s: ProctoringSettings, hasReference: boolean, identityCheckDue: boolean): RunFlags;
+export declare function buildRunFlags(s: ProctoringSettings, hasReference: boolean, identityCheckDue: boolean, objectDue?: boolean): RunFlags;
 export interface BehaviorSample {
     type: BehaviorType;
     active: boolean;

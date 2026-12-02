@@ -46,6 +46,9 @@ interface StudentSubmission {
   submit_reason?: string;
   objective_score: number;
   essay_score: number;
+  raw_score?: number;
+  penalty_score?: number;
+  penalty_mode?: 'none' | 'percent_25' | 'percent_50' | 'zero' | 'custom' | string;
   total_score: number;
   max_score: number;
   final_score: number | null;
@@ -53,6 +56,7 @@ interface StudentSubmission {
   status: 'submitted' | 'graded';
   violations_count: number;
   review_verdict?: string | null;
+  review_note?: string | null;
   needs_manual_grading: boolean;
 }
 
@@ -274,7 +278,17 @@ export const GradingResultsPage: React.FC = () => {
         .reduce((acc, a) => acc + Number(a.earned_points || 0), 0),
     [answers],
   );
-  const liveTotalScore = Math.round((liveObjectiveScore + liveManualScore) * 100) / 100;
+  const liveRawTotal = Math.round((liveObjectiveScore + liveManualScore) * 100) / 100;
+  const livePenaltyScore = useMemo(() => {
+    if (!selectedSubmission) return 0;
+    const mode = selectedSubmission.penalty_mode || 'none';
+    if (mode === 'percent_25') return Math.round(liveRawTotal * 0.25 * 100) / 100;
+    if (mode === 'percent_50') return Math.round(liveRawTotal * 0.5 * 100) / 100;
+    if (mode === 'zero') return liveRawTotal;
+    if (mode === 'custom') return Math.max(0, Math.round(Number(selectedSubmission.penalty_score ?? 0) * 100) / 100);
+    return Math.max(0, Math.round(Number(selectedSubmission.penalty_score ?? 0) * 100) / 100);
+  }, [selectedSubmission, liveRawTotal]);
+  const liveTotalScore = Math.max(0, Math.round((liveRawTotal - livePenaltyScore) * 100) / 100);
 
   const handleDownloadAnswerFile = async (questionId: string, filePath?: string | null) => {
     if (!selectedAttemptId || !filePath) return;
@@ -509,6 +523,11 @@ export const GradingResultsPage: React.FC = () => {
                             <span className="score-main">
                               {sub.total_score}/{sub.max_score}đ
                             </span>
+                            {Number(sub.penalty_score ?? 0) > 0 && (
+                              <span className="sub-penalty-mini" title={`Điểm gốc: ${sub.raw_score ?? sub.total_score}đ`}>
+                                -{Number(sub.penalty_score)}đ
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -517,6 +536,12 @@ export const GradingResultsPage: React.FC = () => {
                             <span className="tag-warning">● Chờ chấm tự luận</span>
                           ) : (
                             <span className="tag-success">✓ Đã chấm xong</span>
+                          )}
+
+                          {Number(sub.penalty_score ?? 0) > 0 && (
+                            <span className="tag-penalty-chip">
+                              Trừ -{Number(sub.penalty_score)}đ vi phạm
+                            </span>
                           )}
 
                           {sub.violations_count > 0 && (
@@ -576,8 +601,14 @@ export const GradingResultsPage: React.FC = () => {
                         <span className="lbl">Tự luận / Tệp</span>
                         <span className="val">{Math.round(liveManualScore * 100) / 100}đ</span>
                       </div>
+                      {livePenaltyScore > 0 && (
+                        <div className="score-summary-pill penalty" title={selectedSubmission.review_note || 'Trừ điểm hậu kiểm vi phạm'}>
+                          <span className="lbl">Trừ vi phạm</span>
+                          <span className="val">-{livePenaltyScore}đ</span>
+                        </div>
+                      )}
                       <div className="score-summary-pill total">
-                        <span className="lbl">Tổng điểm</span>
+                        <span className="lbl">{livePenaltyScore > 0 ? 'Điểm chính thức' : 'Tổng điểm'}</span>
                         <span className="val">
                           {liveTotalScore}/{selectedSubmission.max_score}đ
                         </span>

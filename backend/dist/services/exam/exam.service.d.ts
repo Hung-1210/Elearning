@@ -1,6 +1,8 @@
+import type { PoolClient } from 'pg';
 import { type ProctoringSettings } from '../proctoring/policy.js';
+export type QuestionType = 'single_choice' | 'multiple_choice' | 'essay' | 'file_upload';
 export interface BankQuestionInput {
-    questionType: 'single_choice' | 'multiple_choice' | 'essay' | 'file_upload';
+    questionType: QuestionType;
     content: string;
     explanation?: string;
     defaultPoints?: number;
@@ -9,16 +11,57 @@ export interface BankQuestionInput {
     tags?: string[];
     options?: Array<{
         content: string;
-        isCorrect: boolean;
+        isCorrect?: boolean;
+        is_correct?: boolean;
     }>;
 }
+export declare function normalizeAndValidateQuestionPayload(input: {
+    questionType: string;
+    content: string;
+    explanation?: string | null;
+    points?: number;
+    difficulty?: string;
+    chapter?: string | null;
+    tags?: string[];
+    options?: Array<{
+        content: string;
+        isCorrect?: boolean;
+        is_correct?: boolean;
+    }>;
+}): {
+    questionType: "essay" | "file_upload";
+    content: string;
+    explanation: string | null;
+    points: number;
+    difficulty: "medium" | "easy" | "hard";
+    chapter: string | null;
+    tags: string[];
+    options: never[];
+} | {
+    questionType: "single_choice" | "multiple_choice";
+    content: string;
+    explanation: string | null;
+    points: number;
+    difficulty: "medium" | "easy" | "hard";
+    chapter: string | null;
+    tags: string[];
+    options: {
+        content: string;
+        isCorrect: boolean;
+    }[];
+};
 export declare function createBankQuestion(classId: number, lecturerId: number, input: BankQuestionInput): Promise<any>;
+export declare function importBankQuestions(classId: number, lecturerId: number, rawItems: unknown): Promise<{
+    importedCount: number;
+    ids: number[];
+}>;
 export declare function updateBankQuestion(questionId: number, input: BankQuestionInput): Promise<any>;
-export declare function getBankQuestion(id: number): Promise<any>;
+export declare function getBankQuestion(id: number, dbClient?: PoolClient): Promise<any>;
 export declare function listBankQuestions(classId: number, filters: {
     chapter?: string;
     difficulty?: string;
     questionType?: string;
+    source?: string;
 }): Promise<any[]>;
 export declare function deleteBankQuestion(id: number): Promise<void>;
 export interface ExamInput {
@@ -45,13 +88,15 @@ export declare function getExamForTeacher(examId: number): Promise<any>;
 export declare function getExamForStudent(examId: number): Promise<any>;
 export declare function addQuestionsFromBank(examId: number, bankQuestionIds: number[]): Promise<number[]>;
 export interface ExamQuestionInput {
-    questionType: 'single_choice' | 'multiple_choice' | 'essay' | 'file_upload';
+    sourceBankQuestionId?: number | null;
+    questionType: QuestionType;
     content: string;
     explanation?: string;
     points?: number;
     options?: Array<{
         content: string;
-        isCorrect: boolean;
+        isCorrect?: boolean;
+        is_correct?: boolean;
     }>;
 }
 export declare function addManualQuestion(examId: number, input: ExamQuestionInput): Promise<number>;

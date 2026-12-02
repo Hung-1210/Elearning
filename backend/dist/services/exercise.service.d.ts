@@ -36,6 +36,7 @@ export declare function getOrCreateSubmittedExercise(exerciseId: number, student
 }>;
 export declare function attachFileToSubmittedExercise(submittedExerciseId: number, fileName: string): Promise<SubmittedFileRow>;
 export declare function getSubmittedExerciseFiles(exerciseId: number, studentId: number): Promise<SubmittedFileRow[]>;
+export declare function getSubmittedExerciseFileById(fileId: number, studentId: number, exerciseId: number): Promise<SubmittedFileRow | null>;
 export declare function deleteSubmittedExerciseFile(fileId: number, studentId: number, exerciseId: number): Promise<void>;
 export declare function unsubmitExercise(exerciseId: number, studentId: number): Promise<void>;
 export declare function markExerciseAsSubmitted(exerciseId: number, studentId: number): Promise<void>;

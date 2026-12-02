@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const classController = __importStar(require("../controllers/class.controller.js"));
 const auth_middleware_js_1 = require("../middleware/auth.middleware.js");
+const class_access_middleware_js_1 = require("../middleware/class-access.middleware.js");
 const upload_middleware_js_1 = require("../middleware/upload.middleware.js");
 const router = (0, express_1.Router)();
 // All class routes require login
@@ -43,16 +44,16 @@ router.use(auth_middleware_js_1.requireLogin);
 router.get('/', classController.getMyClasses);
 router.post('/', auth_middleware_js_1.requireLecturer, classController.createClass);
 router.post('/join', classController.joinClass);
-router.get('/:id', classController.getClassById);
-router.put('/:id/name', auth_middleware_js_1.requireLecturer, classController.updateClassName);
-router.put('/:id/invite-status', auth_middleware_js_1.requireLecturer, classController.toggleInviteStatus);
-// Students
-router.get('/:id/students', classController.getClassStudents);
-router.post('/:id/students/import', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.uploadSingle, classController.importStudents);
-router.delete('/:id/students/:studentId', auth_middleware_js_1.requireLecturer, classController.removeStudentFromClass);
+router.get('/:id', class_access_middleware_js_1.requireClassMembership, classController.getClassById);
+router.put('/:id/name', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, classController.updateClassName);
+router.put('/:id/invite-status', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, classController.toggleInviteStatus);
+// Students (chỉ giảng viên / trợ giảng lớp được xem danh sách login_id học viên)
+router.get('/:id/students', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, classController.getClassStudents);
+router.post('/:id/students/import', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, upload_middleware_js_1.uploadSingle, classController.importStudents);
+router.delete('/:id/students/:studentId', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, classController.removeStudentFromClass);
 // Attach files to class
-router.get('/:id/attach-files', classController.getClassAttachFiles);
-router.post('/:id/attach-files', auth_middleware_js_1.requireLecturer, classController.attachFile);
-router.delete('/:id/attach-files', auth_middleware_js_1.requireLecturer, classController.removeAttachFile);
+router.get('/:id/attach-files', class_access_middleware_js_1.requireClassMembership, classController.getClassAttachFiles);
+router.post('/:id/attach-files', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, classController.attachFile);
+router.delete('/:id/attach-files', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, classController.removeAttachFile);
 exports.default = router;
 //# sourceMappingURL=class.routes.js.map

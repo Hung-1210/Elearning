@@ -1,19 +1,30 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { authApi } from '../../api';
 import { useAuthStore } from '../../store/authStore';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const setAuth = useAuthStore((s) => s.setAuth);
-  const [tab, setTab] = useState<'login' | 'signup'>('login');
+  const [tab, setTab] = useState<'login' | 'signup'>(
+    searchParams.get('tab') === 'signup' ? 'signup' : 'login',
+  );
+
+  useEffect(() => {
+    const q = searchParams.get('tab');
+    if (q === 'signup' || q === 'login') {
+      setTab(q);
+      setError('');
+    }
+  }, [searchParams]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   // Login form state
   const [loginForm, setLoginForm] = useState({ loginId: '', password: '' });
   // Signup form state
-  const [signupForm, setSignupForm] = useState({ name: '', loginId: '', password: '' });
+  const [signupForm, setSignupForm] = useState({ name: '', loginId: '', password: '', inviteCode: '' });
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,7 +48,12 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      const res = await authApi.signup(signupForm.name, signupForm.loginId, signupForm.password);
+      const res = await authApi.signup(
+        signupForm.name,
+        signupForm.loginId,
+        signupForm.password,
+        signupForm.inviteCode,
+      );
       const { accessToken, user } = (res.data as { data: { accessToken: string; user: Parameters<typeof setAuth>[0] } }).data;
       setAuth(user, accessToken);
       navigate('/');
@@ -91,6 +107,16 @@ export default function LoginPage() {
       {/* Right Form Panel */}
       <div className="auth-form-panel">
         <div className="auth-card">
+          <div style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '4px 0', color: '#64748B', fontSize: 13 }}
+              onClick={() => navigate('/welcome')}
+            >
+              ← Về trang giới thiệu
+            </button>
+          </div>
           <div className="auth-card-header">
             <h2 className="auth-card-title">
               {tab === 'login' ? 'Chào mừng trở lại!' : 'Tạo tài khoản mới'}
@@ -231,6 +257,23 @@ export default function LoginPage() {
                     onChange={(e) => setSignupForm({ ...signupForm, password: e.target.value })}
                     required
                     minLength={6}
+                  />
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="signup-invite-code">Mã mời giảng viên</label>
+                <div className="input-with-icon">
+                  <svg className="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+                  </svg>
+                  <input
+                    id="signup-invite-code"
+                    type="password"
+                    className="form-input"
+                    placeholder="Nhập mã mời được cấp"
+                    value={signupForm.inviteCode}
+                    onChange={(e) => setSignupForm({ ...signupForm, inviteCode: e.target.value })}
+                    required
                   />
                 </div>
               </div>

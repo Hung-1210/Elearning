@@ -46,7 +46,8 @@ export async function getAllStudentClasses(
   studentId: number
 ): Promise<ClassWithMeta[]> {
   return query<ClassWithMeta>(
-    `SELECT c.*,
+    `SELECT c.id, c.name, c.lecturer_id, c.is_open_students,
+            '' AS invite_code_students,
             u.name AS lecturer_name,
             COUNT(DISTINCT cs2.student_id) AS member_count
      FROM classes c
@@ -81,16 +82,27 @@ export async function checkClassExists(classId: number): Promise<boolean> {
   return !!row;
 }
 
+export async function checkLecturerOwnsClass(
+  lecturerId: number,
+  classId: number
+): Promise<boolean> {
+  const owns = await queryOne(
+    `SELECT 1 FROM classes c
+     WHERE c.id = $1 AND (
+       c.lecturer_id = $2
+       OR EXISTS (SELECT 1 FROM class_collaborators cc WHERE cc.class_id = c.id AND cc.lecturer_id = $2)
+     )`,
+    [classId, lecturerId]
+  );
+  return !!owns;
+}
+
 export async function checkUserAccessToClass(
   userId: number,
   classId: number
 ): Promise<boolean> {
-  // Is lecturer of class?
-  const isLecturer = await queryOne(
-    'SELECT 1 FROM classes WHERE id = $1 AND lecturer_id = $2',
-    [classId, userId]
-  );
-  if (isLecturer) return true;
+  // Is lecturer or collaborator of class?
+  if (await checkLecturerOwnsClass(userId, classId)) return true;
 
   // Is student in class?
   const isStudent = await queryOne(

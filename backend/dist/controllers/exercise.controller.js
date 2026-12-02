@@ -48,11 +48,29 @@ exports.unsubmitExercise = unsubmitExercise;
 exports.getSubmittedFiles = getSubmittedFiles;
 exports.deleteSubmittedFile = deleteSubmittedFile;
 const exerciseService = __importStar(require("../services/exercise.service.js"));
+const classService = __importStar(require("../services/class.service.js"));
+const documentService = __importStar(require("../services/document.service.js"));
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
+const os_1 = __importDefault(require("os"));
+const node_crypto_1 = __importDefault(require("node:crypto"));
 const archiver_1 = __importDefault(require("archiver"));
-const UPLOADS_DIR = path_1.default.join(process.cwd(), 'uploads');
+const UPLOADS_DIR = path_1.default.resolve(process.cwd(), 'uploads');
 const p = (v) => parseInt(Array.isArray(v) ? v[0] : v, 10);
+function resolveSafeUploadPath(relPath) {
+    const resolved = path_1.default.resolve(UPLOADS_DIR, relPath);
+    if (!resolved.startsWith(UPLOADS_DIR + path_1.default.sep))
+        return null;
+    return resolved;
+}
+function parseAttachFileIds(raw) {
+    if (!raw)
+        return [];
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed))
+        return [];
+    return parsed.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+}
 async function getExercisesByClass(req, res) {
     try {
         const classId = p(req.params.classId);
@@ -66,9 +84,35 @@ async function getExercisesByClass(req, res) {
 }
 async function createExercise(req, res) {
     try {
+        const { userId } = req.user;
         const { classId, name, description, startTime, endTime, attachFileIds } = req.body;
-        const exercise = await exerciseService.createExercise(parseInt(classId, 10), startTime, endTime, name, description ?? '');
-        const fileIds = JSON.parse(attachFileIds || '[]');
+        const classIdNum = parseInt(String(classId ?? ''), 10);
+        if (!classIdNum || Number.isNaN(classIdNum)) {
+            res.status(400).json({ success: false, error: 'Mã lớp học không hợp lệ' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, classIdNum);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền quản trị lớp học này' });
+            return;
+        }
+        let fileIds = [];
+        try {
+            fileIds = parseAttachFileIds(attachFileIds);
+        }
+        catch {
+            res.status(400).json({ success: false, error: 'Danh sách tệp đính kèm không hợp lệ' });
+            return;
+        }
+        // Verify lecturer owns all attached documents
+        for (const docId of fileIds) {
+            const ownsDoc = await documentService.checkDocFileOwnership(userId, docId);
+            if (!ownsDoc) {
+                res.status(403).json({ success: false, error: 'Tệp đính kèm không thuộc kho tài liệu của bạn' });
+                return;
+            }
+        }
+        const exercise = await exerciseService.createExercise(classIdNum, startTime, endTime, String(name ?? '').trim(), String(description ?? ''));
         for (const docId of fileIds) {
             await exerciseService.attachFileToExercise(exercise.id, docId);
         }
@@ -82,11 +126,36 @@ async function createExercise(req, res) {
 }
 async function updateExercise(req, res) {
     try {
+        const { userId } = req.user;
         const exerciseId = p(req.params.id);
+        const existing = await exerciseService.getExerciseById(exerciseId);
+        if (!existing) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, existing.class_id);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền chỉnh sửa bài tập này' });
+            return;
+        }
         const { name, description, startTime, endTime, attachFileIds } = req.body;
-        await exerciseService.updateExercise(exerciseId, startTime, endTime, name, description ?? '');
+        let fileIds = [];
+        try {
+            fileIds = parseAttachFileIds(attachFileIds);
+        }
+        catch {
+            res.status(400).json({ success: false, error: 'Danh sách tệp đính kèm không hợp lệ' });
+            return;
+        }
+        for (const docId of fileIds) {
+            const ownsDoc = await documentService.checkDocFileOwnership(userId, docId);
+            if (!ownsDoc) {
+                res.status(403).json({ success: false, error: 'Tệp đính kèm không thuộc kho tài liệu của bạn' });
+                return;
+            }
+        }
+        await exerciseService.updateExercise(exerciseId, startTime, endTime, String(name ?? '').trim(), String(description ?? ''));
         await exerciseService.resetExerciseAttachFiles(exerciseId);
-        const fileIds = JSON.parse(attachFileIds || '[]');
         for (const docId of fileIds) {
             await exerciseService.attachFileToExercise(exerciseId, docId);
         }
@@ -100,9 +169,23 @@ async function updateExercise(req, res) {
 }
 async function deleteExercise(req, res) {
     try {
+        const { userId } = req.user;
         const exerciseId = p(req.params.id);
+        const existing = await exerciseService.getExerciseById(exerciseId);
+        if (!existing) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, existing.class_id);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền xóa bài tập này' });
+            return;
+        }
         const submittedFiles = await exerciseService.getAllSubmittedExerciseFiles(exerciseId);
-        await Promise.all(submittedFiles.map(({ file_name }) => fs_1.default.promises.unlink(path_1.default.join(UPLOADS_DIR, file_name)).catch(() => { })));
+        await Promise.all(submittedFiles.map(({ file_name }) => {
+            const safePath = resolveSafeUploadPath(file_name);
+            return safePath ? fs_1.default.promises.unlink(safePath).catch(() => { }) : Promise.resolve();
+        }));
         await exerciseService.deleteExercise(exerciseId);
         res.json({ success: true, message: 'Xóa bài tập thành công' });
     }
@@ -112,7 +195,18 @@ async function deleteExercise(req, res) {
 }
 async function getExerciseForLecturer(req, res) {
     try {
+        const { userId } = req.user;
         const exerciseId = p(req.params.id);
+        const existing = await exerciseService.getExerciseById(exerciseId);
+        if (!existing) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, existing.class_id);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền xem bài tập này' });
+            return;
+        }
         const exercise = await exerciseService.getExerciseInfoForLecturer(exerciseId);
         const attachFiles = await exerciseService.getAttachFilesOfExercise(exerciseId);
         res.json({ success: true, data: { ...exercise, attachFiles } });
@@ -125,6 +219,11 @@ async function getSubmissionStatus(req, res) {
     try {
         const classId = p(req.params.classId);
         const exerciseId = p(req.params.exerciseId);
+        const existing = await exerciseService.getExerciseById(exerciseId);
+        if (!existing || existing.class_id !== classId) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập trong lớp này' });
+            return;
+        }
         const students = await exerciseService.getStudentsSubmissionStatus(classId, exerciseId);
         res.json({ success: true, data: students });
     }
@@ -133,51 +232,96 @@ async function getSubmissionStatus(req, res) {
     }
 }
 async function downloadSubmissions(req, res) {
+    let tempDir = '';
+    let zipPath = '';
+    const cleanup = () => {
+        if (tempDir)
+            fs_1.default.rmSync(tempDir, { recursive: true, force: true });
+        if (zipPath && fs_1.default.existsSync(zipPath)) {
+            try {
+                fs_1.default.unlinkSync(zipPath);
+            }
+            catch { }
+        }
+    };
     try {
-        const { userId } = req.user;
         const classId = p(req.params.classId);
         const exerciseId = p(req.params.exerciseId);
+        const existing = await exerciseService.getExerciseById(exerciseId);
+        if (!existing || existing.class_id !== classId) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập trong lớp này' });
+            return;
+        }
         const listOfStudentAndFiles = await exerciseService.getStudentsSubmissionStatusWithFiles(classId, exerciseId);
         const exercise = await exerciseService.getExerciseInfoForLecturer(exerciseId);
-        const tempDir = path_1.default.join(UPLOADS_DIR, userId.toString(), `submissions-${exerciseId}-${Date.now()}`);
+        // Use OS temp dir instead of public uploads folder
+        tempDir = path_1.default.join(os_1.default.tmpdir(), `elearn-sub-${exerciseId}-${node_crypto_1.default.randomBytes(6).toString('hex')}`);
         fs_1.default.mkdirSync(tempDir, { recursive: true });
         for (const student of listOfStudentAndFiles) {
-            const folderName = student.submitted_files ? student.login_id : `${student.login_id} (Chưa nộp bài)`;
+            const safeLogin = path_1.default.basename(String(student.login_id || 'student')).replace(/[^a-zA-Z0-9._-]/g, '_');
+            const folderName = student.submitted_files ? safeLogin : `${safeLogin} (Chưa nộp bài)`;
             const studentDir = path_1.default.join(tempDir, folderName);
             fs_1.default.mkdirSync(studentDir, { recursive: true });
             if (student.submitted_files) {
                 const files = student.submitted_files.split(',').filter(Boolean);
                 for (const filePath of files) {
-                    const src = path_1.default.join(UPLOADS_DIR, filePath);
-                    if (fs_1.default.existsSync(src)) {
-                        const fileName = path_1.default.basename(filePath).replace(/^\d+-/, '');
-                        fs_1.default.copyFileSync(src, path_1.default.join(studentDir, fileName));
+                    const src = resolveSafeUploadPath(filePath);
+                    if (src && fs_1.default.existsSync(src)) {
+                        const rawBase = path_1.default.basename(src);
+                        const cleanName = rawBase.includes('-') ? rawBase.substring(rawBase.indexOf('-') + 1) : rawBase;
+                        fs_1.default.copyFileSync(src, path_1.default.join(studentDir, path_1.default.basename(cleanName)));
                     }
                 }
             }
         }
-        const zipPath = `${tempDir}.zip`;
+        zipPath = `${tempDir}.zip`;
         const output = fs_1.default.createWriteStream(zipPath);
         const archive = (0, archiver_1.default)('zip', { zlib: { level: 9 } });
         output.on('close', () => {
             res.download(zipPath, `submissions-${exercise?.name ?? exerciseId}.zip`, () => {
-                fs_1.default.rmSync(tempDir, { recursive: true, force: true });
-                fs_1.default.unlinkSync(zipPath);
+                cleanup();
             });
+        });
+        archive.on('error', () => {
+            cleanup();
+            if (!res.headersSent) {
+                res.status(500).json({ success: false, error: 'Không thể nén tệp bài nộp' });
+            }
         });
         archive.pipe(output);
         archive.directory(tempDir, false);
         await archive.finalize();
     }
     catch {
-        res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
+        cleanup();
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
+        }
     }
 }
 async function submitExercise(req, res) {
+    const files = req.files || [];
+    const cleanupUploaded = () => Promise.all(files.map((f) => fs_1.default.promises.unlink(f.path).catch(() => { })));
     try {
         const { userId } = req.user;
         const exerciseId = p(req.params.exerciseId);
-        const files = req.files;
+        const exercise = await exerciseService.getExerciseById(exerciseId);
+        if (!exercise) {
+            await cleanupUploaded();
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        const canAccess = await classService.checkUserAccessToClass(userId, exercise.class_id);
+        if (!canAccess) {
+            await cleanupUploaded();
+            res.status(403).json({ success: false, error: 'Bạn không thuộc lớp học của bài tập này' });
+            return;
+        }
+        if (exercise.end_time && new Date() > new Date(exercise.end_time)) {
+            await cleanupUploaded();
+            res.status(403).json({ success: false, error: 'Đã quá hạn nộp bài tập này' });
+            return;
+        }
         const { submitted_exercise_id } = await exerciseService.getOrCreateSubmittedExercise(exerciseId, userId);
         const uploadedFiles = [];
         for (const file of files) {
@@ -190,16 +334,34 @@ async function submitExercise(req, res) {
         res.json({ success: true, data: { files: uploadedFiles, submissionStatus } });
     }
     catch {
+        await cleanupUploaded();
         res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
     }
 }
 async function unsubmitExercise(req, res) {
     try {
         const { userId } = req.user;
-        const exerciseId = parseInt(req.body.exerciseId, 10);
+        const exerciseId = p(req.params.exerciseId) || parseInt(String(req.body?.exerciseId ?? ''), 10);
+        const exercise = await exerciseService.getExerciseById(exerciseId);
+        if (!exercise) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        const canAccess = await classService.checkUserAccessToClass(userId, exercise.class_id);
+        if (!canAccess) {
+            res.status(403).json({ success: false, error: 'Bạn không thuộc lớp học của bài tập này' });
+            return;
+        }
+        if (exercise.end_time && new Date() > new Date(exercise.end_time)) {
+            res.status(403).json({ success: false, error: 'Đã quá hạn nộp, không thể hủy bài nộp' });
+            return;
+        }
         const files = await exerciseService.getSubmittedExerciseFiles(exerciseId, userId);
         for (const { file_name } of files) {
-            await fs_1.default.promises.unlink(path_1.default.join(UPLOADS_DIR, file_name)).catch(() => { });
+            const safePath = resolveSafeUploadPath(file_name);
+            if (safePath) {
+                await fs_1.default.promises.unlink(safePath).catch(() => { });
+            }
         }
         await exerciseService.unsubmitExercise(exerciseId, userId);
         res.json({ success: true, message: 'Hủy nộp bài thành công' });
@@ -212,6 +374,16 @@ async function getSubmittedFiles(req, res) {
     try {
         const { userId } = req.user;
         const exerciseId = p(req.params.exerciseId);
+        const exercise = await exerciseService.getExerciseById(exerciseId);
+        if (!exercise) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        const canAccess = await classService.checkUserAccessToClass(userId, exercise.class_id);
+        if (!canAccess) {
+            res.status(403).json({ success: false, error: 'Bạn không thuộc lớp học của bài tập này' });
+            return;
+        }
         const files = await exerciseService.getSubmittedExerciseFiles(exerciseId, userId);
         res.json({ success: true, data: files });
     }
@@ -222,10 +394,32 @@ async function getSubmittedFiles(req, res) {
 async function deleteSubmittedFile(req, res) {
     try {
         const { userId } = req.user;
-        const { fileId, exerciseId, fileName } = req.body;
-        const filePath = path_1.default.join(UPLOADS_DIR, userId.toString(), fileName);
-        await fs_1.default.promises.unlink(filePath).catch(() => { });
-        await exerciseService.deleteSubmittedExerciseFile(parseInt(fileId, 10), userId, parseInt(exerciseId, 10));
+        const exerciseId = p(req.params.exerciseId) || parseInt(String(req.body?.exerciseId ?? ''), 10);
+        const fileId = parseInt(String(req.body?.fileId ?? ''), 10);
+        if (!fileId || Number.isNaN(fileId) || !exerciseId || Number.isNaN(exerciseId)) {
+            res.status(400).json({ success: false, error: 'Thiếu thông tin tệp cần xóa' });
+            return;
+        }
+        const exercise = await exerciseService.getExerciseById(exerciseId);
+        if (!exercise) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy bài tập' });
+            return;
+        }
+        if (exercise.end_time && new Date() > new Date(exercise.end_time)) {
+            res.status(403).json({ success: false, error: 'Đã quá hạn nộp, không thể xóa tệp bài nộp' });
+            return;
+        }
+        // Look up file record from DB (never trust req.body.fileName — prevents path traversal)
+        const fileRecord = await exerciseService.getSubmittedExerciseFileById(fileId, userId, exerciseId);
+        if (!fileRecord) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy tệp bài nộp' });
+            return;
+        }
+        await exerciseService.deleteSubmittedExerciseFile(fileId, userId, exerciseId);
+        const safePath = resolveSafeUploadPath(fileRecord.file_name);
+        if (safePath) {
+            await fs_1.default.promises.unlink(safePath).catch(() => { });
+        }
         res.json({ success: true, message: 'Xóa file thành công' });
     }
     catch {

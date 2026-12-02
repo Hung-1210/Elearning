@@ -6,14 +6,14 @@ import { uploadArray, formOnly } from '../middleware/upload.middleware.js';
 const router = Router();
 router.use(requireLogin);
 
-// All document operations are lecturer-only
+// All document library operations are lecturer-only
 router.get('/', requireLecturer, documentController.getDocCategoriesAndDocs);
 
 // Categories
 router.post('/categories', requireLecturer, formOnly, documentController.createDocCategory);
 router.put('/categories/:id', requireLecturer, formOnly, documentController.updateDocCategoryName);
 router.delete('/categories/:id', requireLecturer, documentController.deleteDocCategory);
-router.get('/categories/:id/docs', documentController.getDocsByCategory);
+router.get('/categories/:id/docs', requireLecturer, documentController.getDocsByCategory);
 
 // Docs
 router.post('/upload', requireLecturer, uploadArray, documentController.uploadDocs);

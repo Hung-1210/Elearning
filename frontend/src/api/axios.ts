@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/authStore';
+import type { AuthPayload } from '../types';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
+export const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3001/api').replace(/\/+$/, '');
+export const BACKEND_ORIGIN = API_BASE.replace(/\/api$/, '');
 
 export const api = axios.create({
   baseURL: API_BASE,
@@ -17,51 +19,75 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Auto-refresh access token on 401
-let isRefreshing = false;
-let refreshQueue: ((token: string) => void)[] = [];
+export interface RefreshResult {
+  status: 'ok' | 'unauthorized' | 'network_error';
+  accessToken?: string;
+  user?: AuthPayload;
+}
 
+// Single-flight refresh promise shared across App boot, Axios 401 interceptor, and Socket reconnects
+let activeRefreshPromise: Promise<RefreshResult> | null = null;
+
+export function refreshAccessTokenSingleFlight(): Promise<RefreshResult> {
+  if (activeRefreshPromise) return activeRefreshPromise;
+
+  activeRefreshPromise = axios
+    .post<{ success: boolean; data?: { accessToken?: string; user?: AuthPayload } }>(
+      `${API_BASE}/auth/refresh`,
+      {},
+      { withCredentials: true },
+    )
+    .then(({ data }) => {
+      const token = data?.data?.accessToken;
+      const user = data?.data?.user;
+      if (!token) {
+        return { status: 'unauthorized' as const };
+      }
+      if (user) {
+        useAuthStore.getState().setAuth(user, token);
+      } else {
+        useAuthStore.getState().setAccessToken(token);
+      }
+      return { status: 'ok' as const, accessToken: token, user };
+    })
+    .catch((err: any) => {
+      const httpStatus = err?.response?.status;
+      if (httpStatus === 401 || httpStatus === 403) {
+        return { status: 'unauthorized' as const };
+      }
+      return { status: 'network_error' as const };
+    })
+    .finally(() => {
+      activeRefreshPromise = null;
+    });
+
+  return activeRefreshPromise;
+}
+
+// Auto-refresh access token on 401
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
 
-      if (isRefreshing) {
-        // Queue this request until refresh is done
-        return new Promise((resolve) => {
-          refreshQueue.push((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            resolve(api(originalRequest));
-          });
-        });
+      const result = await refreshAccessTokenSingleFlight();
+      if (result.status === 'ok' && result.accessToken) {
+        originalRequest.headers.Authorization = `Bearer ${result.accessToken}`;
+        return api(originalRequest);
       }
 
-      isRefreshing = true;
-
-      try {
-        const { data } = await axios.post(`${API_BASE}/auth/refresh`, {}, { withCredentials: true });
-        const newToken = data.data.accessToken;
-        useAuthStore.getState().setAccessToken(newToken);
-
-        refreshQueue.forEach((cb) => cb(newToken));
-        refreshQueue = [];
-
-        originalRequest.headers.Authorization = `Bearer ${newToken}`;
-        return api(originalRequest);
-      } catch {
+      if (result.status === 'unauthorized') {
         useAuthStore.getState().logout();
         window.location.href = '/login';
-        return Promise.reject(error);
-      } finally {
-        isRefreshing = false;
       }
+      return Promise.reject(error);
     }
 
     return Promise.reject(error);
-  }
+  },
 );
 
 export default api;

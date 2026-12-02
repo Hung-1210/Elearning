@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import type { RagCitation } from '../../../types';
-
-const BACKEND_URL = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:3001';
+import { openProtectedFile } from '../../../api';
 
 interface CitationChipProps {
   citation: RagCitation;
@@ -31,9 +30,6 @@ export const CitationChip: React.FC<CitationChipProps> = ({ citation, active }) 
         : '';
 
   const isPdf = citation.fileName.toLowerCase().endsWith('.pdf');
-  const fileUrl = `${BACKEND_URL}/uploads/${citation.fileName}${
-    isPdf && citation.pageFrom ? `#page=${citation.pageFrom}` : ''
-  }`;
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
@@ -163,9 +159,13 @@ export const CitationChip: React.FC<CitationChipProps> = ({ citation, active }) 
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <a
-              href={fileUrl}
-              target="_blank"
-              rel="noreferrer"
+              href="#open-doc"
+              onClick={(e) => {
+                e.preventDefault();
+                void openProtectedFile(citation.fileName, {
+                  page: isPdf ? citation.pageFrom ?? undefined : undefined,
+                });
+              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',

@@ -9,5 +9,20 @@ export declare function findRefreshToken(token: string): Promise<{
     expires_at: Date;
 } | null>;
 export declare function deleteRefreshToken(token: string): Promise<void>;
+export declare function deleteRefreshTokenById(id: number): Promise<void>;
 export declare function deleteAllUserRefreshTokens(userId: number): Promise<void>;
+export declare function deleteExpiredRefreshTokens(): Promise<void>;
+export declare function getUserProfileInfo(userId: number): Promise<{
+    userId: number;
+    name: string;
+    isLecturer: boolean;
+    loginId: string;
+} | null>;
+export declare function updateUserName(userId: number, newName: string): Promise<{
+    userId: number;
+    name: string;
+    isLecturer: boolean;
+    loginId: string;
+} | null>;
+export declare function changeUserPassword(userId: number, currentPassword: string, newPassword: string): Promise<void>;
 //# sourceMappingURL=auth.service.d.ts.map

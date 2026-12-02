@@ -39,13 +39,13 @@ const auth_middleware_js_1 = require("../middleware/auth.middleware.js");
 const upload_middleware_js_1 = require("../middleware/upload.middleware.js");
 const router = (0, express_1.Router)();
 router.use(auth_middleware_js_1.requireLogin);
-// All document operations are lecturer-only
+// All document library operations are lecturer-only
 router.get('/', auth_middleware_js_1.requireLecturer, documentController.getDocCategoriesAndDocs);
 // Categories
 router.post('/categories', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.formOnly, documentController.createDocCategory);
 router.put('/categories/:id', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.formOnly, documentController.updateDocCategoryName);
 router.delete('/categories/:id', auth_middleware_js_1.requireLecturer, documentController.deleteDocCategory);
-router.get('/categories/:id/docs', documentController.getDocsByCategory);
+router.get('/categories/:id/docs', auth_middleware_js_1.requireLecturer, documentController.getDocsByCategory);
 // Docs
 router.post('/upload', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.uploadArray, documentController.uploadDocs);
 router.delete('/:id', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.formOnly, documentController.deleteDoc);

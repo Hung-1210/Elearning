@@ -13,6 +13,7 @@ Khởi động: uvicorn app:app --host 0.0.0.0 --port 8001
 """
 
 import asyncio
+import hmac
 import logging
 import os
 import time
@@ -32,6 +33,16 @@ log = logging.getLogger("ai-service")
 
 MAX_CONCURRENCY = pp._env_int("AI_MAX_CONCURRENCY", 1)   # CPU: 1 là hợp lý, torch đã đa luồng
 MAX_QUEUE = pp._env_int("AI_MAX_QUEUE", 4)               # số request được phép chờ; quá thì AI_BUSY
+MAX_IMAGE_BYTES = pp._env_int("AI_MAX_IMAGE_BYTES", 10 * 1024 * 1024)  # tối đa 10MB mỗi ảnh
+INTERNAL_TOKEN = os.environ.get("AI_INTERNAL_TOKEN", "").strip()
+
+
+def _verify_internal_token(provided: str | None) -> bool:
+    if not INTERNAL_TOKEN:
+        return True
+    if not provided:
+        return False
+    return hmac.compare_digest(provided.strip(), INTERNAL_TOKEN)
 
 
 class Metrics:
@@ -123,7 +134,9 @@ def ready():
 
 
 @app.get("/metrics")
-def get_metrics():
+def get_metrics(x_internal_token: str | None = Header(default=None)):
+    if not _verify_internal_token(x_internal_token):
+        return _err("UNAUTHORIZED", "Thiếu hoặc sai X-Internal-Token", 401, None)
     return metrics.snapshot()
 
 
@@ -145,14 +158,24 @@ async def _run_bounded(fn, request_id: str):
         semaphore.release()
 
 
+async def _read_bounded_image(upload: UploadFile) -> bytes:
+    raw = await upload.read(MAX_IMAGE_BYTES + 1)
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise pp.PipelineError("IMAGE_TOO_LARGE", "Ảnh vượt quá dung lượng cho phép", 413)
+    return raw
+
+
 @app.post("/register-face")
 async def register_face(
     request: Request, image: UploadFile = File(...),
     x_request_id: str | None = Header(default=None),
+    x_internal_token: str | None = Header(default=None),
 ):
     rid = x_request_id or uuid.uuid4().hex
     request.state.request_id = rid
-    raw = await image.read()
+    if not _verify_internal_token(x_internal_token):
+        return _err("UNAUTHORIZED", "Thiếu hoặc sai X-Internal-Token", 401, rid)
+    raw = await _read_bounded_image(image)
     try:
         result = await _run_bounded(lambda: pp.register_face(pp.MODELS, raw, rid), rid)
     except pp.PipelineError:
@@ -171,13 +194,16 @@ async def analyze(
     run_objects: bool = Form(False),
     reference_embedding: str | None = Form(None),
     x_request_id: str | None = Header(default=None),
+    x_internal_token: str | None = Header(default=None),
 ):
     rid = x_request_id or uuid.uuid4().hex
     request.state.request_id = rid
+    if not _verify_internal_token(x_internal_token):
+        return _err("UNAUTHORIZED", "Thiếu hoặc sai X-Internal-Token", 401, rid)
     if not pp.MODELS.ready:
         return _err("MODEL_UNAVAILABLE", "AI service chưa sẵn sàng", 503, rid)
 
-    raw = await image.read()
+    raw = await _read_bounded_image(image)
     reference = pp.parse_reference_embedding(reference_embedding)
     try:
         result = await _run_bounded(
@@ -198,6 +224,6 @@ if __name__ == "__main__":
 
     uvicorn.run(
         "app:app",
-        host=os.environ.get("AI_HOST", "0.0.0.0"),
+        host=os.environ.get("AI_HOST", "127.0.0.1"),
         port=int(os.environ.get("AI_PORT", "8001")),
     )

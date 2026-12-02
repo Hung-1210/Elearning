@@ -17,6 +17,14 @@ const AI_MAX_RETRIES = Number(process.env.AI_MAX_RETRIES ?? 1);
 const BREAKER_FAILURE_THRESHOLD = Number(process.env.AI_BREAKER_FAILURES ?? 5);
 const BREAKER_OPEN_MS = Number(process.env.AI_BREAKER_OPEN_MS ?? 10000);
 
+function buildAiHeaders(requestId?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (requestId) headers['X-Request-Id'] = requestId;
+  const internalToken = (process.env.AI_INTERNAL_TOKEN ?? '').trim();
+  if (internalToken) headers['X-Internal-Token'] = internalToken;
+  return headers;
+}
+
 export const EXPECTED_SCHEMA = 'proctoring.analyze.v2';
 
 export type AiErrorCode =
@@ -184,7 +192,7 @@ export async function analyzeFrame(params: {
   for (let attempt = 0; attempt <= AI_MAX_RETRIES; attempt++) {
     try {
       const res = await fetchWithTimeout(`${AI_SERVICE_URL}/analyze`,
-        { method: 'POST', body: buildForm(), headers: { 'X-Request-Id': requestId } }, AI_SERVICE_TIMEOUT_MS, requestId);
+        { method: 'POST', body: buildForm(), headers: buildAiHeaders(requestId) }, AI_SERVICE_TIMEOUT_MS, requestId);
       if (!res.ok) {
         const e = await readError(res);
         if (res.status === 429) throw new AiServiceError('AI_BUSY', 'AI service quá tải', requestId);
@@ -220,7 +228,7 @@ export async function registerFace(imageBuffer: Buffer, requestId: string = rand
   let res: Response;
   try {
     res = await fetchWithTimeout(`${AI_SERVICE_URL}/register-face`,
-      { method: 'POST', body: form, headers: { 'X-Request-Id': requestId } }, AI_REGISTER_TIMEOUT_MS, requestId);
+      { method: 'POST', body: form, headers: buildAiHeaders(requestId) }, AI_REGISTER_TIMEOUT_MS, requestId);
   } catch (err) {
     if (err instanceof AiServiceError) breakerFailure(err.code);
     throw err;

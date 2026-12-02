@@ -36,11 +36,32 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const authController = __importStar(require("../controllers/auth.controller.js"));
 const auth_middleware_js_1 = require("../middleware/auth.middleware.js");
+const security_middleware_js_1 = require("../middleware/security.middleware.js");
 const router = (0, express_1.Router)();
-router.post('/signup', authController.signup);
-router.post('/login', authController.login);
-router.post('/refresh', authController.refresh);
+const signupRateLimit = (0, security_middleware_js_1.createRateLimiter)({
+    windowMs: 60_000,
+    max: 5,
+    keyGenerator: (req) => `signup:${req.ip}`,
+    message: 'Quá nhiều lượt thử đăng ký. Vui lòng thử lại sau 1 phút.',
+});
+const loginRateLimit = (0, security_middleware_js_1.createRateLimiter)({
+    windowMs: 60_000,
+    max: 10,
+    keyGenerator: (req) => `login:${req.ip}:${String(req.body?.loginId ?? '').trim().toLowerCase().slice(0, 64)}`,
+    message: 'Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau 1 phút.',
+});
+const refreshRateLimit = (0, security_middleware_js_1.createRateLimiter)({
+    windowMs: 60_000,
+    max: 30,
+    keyGenerator: (req) => `refresh:${req.ip}`,
+    message: 'Quá nhiều yêu cầu làm mới phiên. Vui lòng thử lại sau giây lát.',
+});
+router.post('/signup', signupRateLimit, authController.signup);
+router.post('/login', loginRateLimit, authController.login);
+router.post('/refresh', refreshRateLimit, authController.refresh);
 router.post('/logout', authController.logout);
 router.get('/me', auth_middleware_js_1.requireLogin, authController.getMe);
+router.put('/profile', auth_middleware_js_1.requireLogin, authController.updateProfile);
+router.put('/change-password', auth_middleware_js_1.requireLogin, authController.changePassword);
 exports.default = router;
 //# sourceMappingURL=auth.routes.js.map

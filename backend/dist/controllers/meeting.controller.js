@@ -40,6 +40,7 @@ exports.updateMeeting = updateMeeting;
 exports.deleteMeeting = deleteMeeting;
 exports.getMeetingByCode = getMeetingByCode;
 const meetingService = __importStar(require("../services/meeting.service.js"));
+const classService = __importStar(require("../services/class.service.js"));
 const p = (v) => parseInt(Array.isArray(v) ? v[0] : v, 10);
 async function getMeetingsOfClass(req, res) {
     try {
@@ -53,10 +54,16 @@ async function getMeetingsOfClass(req, res) {
 }
 async function getMeetingById(req, res) {
     try {
+        const { userId } = req.user;
         const meetingId = p(req.params.id);
         const meeting = await meetingService.getMeetingById(meetingId);
         if (!meeting) {
             res.status(404).json({ success: false, error: 'Không tìm thấy buổi học' });
+            return;
+        }
+        const canAccess = await classService.checkUserAccessToClass(userId, meeting.class_id);
+        if (!canAccess) {
+            res.status(403).json({ success: false, error: 'Bạn không thuộc lớp học của buổi học này' });
             return;
         }
         res.json({ success: true, data: meeting });
@@ -67,8 +74,19 @@ async function getMeetingById(req, res) {
 }
 async function createMeeting(req, res) {
     try {
+        const { userId } = req.user;
         const { classId, name, description, startTime, endTime } = req.body;
-        const meeting = await meetingService.createMeeting(parseInt(classId, 10), startTime, endTime, name, description ?? '');
+        const classIdNum = parseInt(String(classId ?? ''), 10);
+        if (!classIdNum || Number.isNaN(classIdNum)) {
+            res.status(400).json({ success: false, error: 'Mã lớp học không hợp lệ' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, classIdNum);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền tạo buổi học cho lớp này' });
+            return;
+        }
+        const meeting = await meetingService.createMeeting(classIdNum, startTime, endTime, String(name ?? '').trim(), String(description ?? ''));
         res.status(201).json({ success: true, data: meeting });
     }
     catch {
@@ -77,9 +95,20 @@ async function createMeeting(req, res) {
 }
 async function updateMeeting(req, res) {
     try {
+        const { userId } = req.user;
         const meetingId = p(req.params.id);
+        const existing = await meetingService.getMeetingById(meetingId);
+        if (!existing) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy buổi học' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, existing.class_id);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền chỉnh sửa buổi học này' });
+            return;
+        }
         const { name, description, startTime, endTime } = req.body;
-        await meetingService.updateMeeting(meetingId, startTime, endTime, name, description ?? '');
+        await meetingService.updateMeeting(meetingId, startTime, endTime, String(name ?? '').trim(), String(description ?? ''));
         const updated = await meetingService.getMeetingById(meetingId);
         res.json({ success: true, data: updated });
     }
@@ -89,7 +118,18 @@ async function updateMeeting(req, res) {
 }
 async function deleteMeeting(req, res) {
     try {
+        const { userId } = req.user;
         const meetingId = p(req.params.id);
+        const existing = await meetingService.getMeetingById(meetingId);
+        if (!existing) {
+            res.status(404).json({ success: false, error: 'Không tìm thấy buổi học' });
+            return;
+        }
+        const ownsClass = await classService.checkLecturerOwnsClass(userId, existing.class_id);
+        if (!ownsClass) {
+            res.status(403).json({ success: false, error: 'Bạn không có quyền xóa buổi học này' });
+            return;
+        }
         await meetingService.deleteMeeting(meetingId);
         res.json({ success: true, message: 'Xóa buổi học thành công' });
     }
@@ -99,10 +139,16 @@ async function deleteMeeting(req, res) {
 }
 async function getMeetingByCode(req, res) {
     try {
+        const { userId } = req.user;
         const code = Array.isArray(req.params.code) ? req.params.code[0] : req.params.code;
         const meeting = await meetingService.getMeetingByCode(code);
         if (!meeting) {
             res.status(404).json({ success: false, error: 'Không tìm thấy phòng học' });
+            return;
+        }
+        const canAccess = await classService.checkUserAccessToClass(userId, meeting.class_id);
+        if (!canAccess) {
+            res.status(403).json({ success: false, error: 'Bạn không thuộc lớp học của phòng học này' });
             return;
         }
         res.json({ success: true, data: meeting });

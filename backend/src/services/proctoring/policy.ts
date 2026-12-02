@@ -23,37 +23,37 @@ export interface BehaviorMeta {
 }
 
 export const BEHAVIOR_META: Record<BehaviorType, BehaviorMeta> = {
-  head_turn_left:    { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang quay đầu sang trái)' },
-  head_turn_right:   { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang quay đầu sang phải)' },
-  head_pitch_up:     { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang ngẩng đầu)' },
-  head_pitch_down:   { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang cúi đầu)' },
-  gaze_left:         { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang liếc mắt sang trái)' },
-  gaze_right:        { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang liếc mắt sang phải)' },
-  gaze_up:           { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang nhìn lệch lên trên)' },
-  gaze_down:         { severity: 'warning',  minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang nhìn lệch xuống dưới)' },
-  no_face:           { severity: 'warning',  minSamples: 2, messageVi: 'Không thấy khuôn mặt trong khung hình' },
-  multiple_faces:    { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện nhiều hơn một khuôn mặt' },
+  head_turn_left: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang quay đầu sang trái)' },
+  head_turn_right: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang quay đầu sang phải)' },
+  head_pitch_up: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang ngẩng đầu)' },
+  head_pitch_down: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang cúi đầu)' },
+  gaze_left: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang liếc mắt sang trái)' },
+  gaze_right: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang liếc mắt sang phải)' },
+  gaze_up: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang nhìn lệch lên trên)' },
+  gaze_down: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang nhìn lệch xuống dưới)' },
+  no_face: { severity: 'warning', minSamples: 2, messageVi: 'Không thấy khuôn mặt trong khung hình' },
+  multiple_faces: { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện nhiều hơn một khuôn mặt' },
   identity_mismatch: { severity: 'critical', minSamples: 3, messageVi: 'Khuôn mặt không khớp với người đã xác thực' },
   object_cell_phone: { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện điện thoại' },
-  object_book:       { severity: 'warning',  minSamples: 2, messageVi: 'Phát hiện tài liệu/giấy tờ' },
-  object_laptop:     { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện laptop/thiết bị phụ' },
-  object_tv:         { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện màn hình phụ' },
-  object_headphone:  { severity: 'warning',  minSamples: 2, messageVi: 'Phát hiện tai nghe' },
-  extra_person:      { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện người khác trong phòng' },
-  tab_hidden:        { severity: 'warning',  minSamples: 1, messageVi: 'Bạn đã rời khỏi tab làm bài' },
-  window_blur:       { severity: 'info',     minSamples: 1, messageVi: 'Cửa sổ làm bài mất tiêu điểm' },
-  fullscreen_exit:   { severity: 'warning',  minSamples: 1, messageVi: 'Bạn đã thoát chế độ toàn màn hình' },
-  camera_lost:       { severity: 'warning',  minSamples: 1, messageVi: 'Mất tín hiệu camera' },
+  object_book: { severity: 'warning', minSamples: 2, messageVi: 'Phát hiện tài liệu/giấy tờ' },
+  object_laptop: { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện laptop/thiết bị phụ' },
+  object_tv: { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện màn hình phụ' },
+  object_headphone: { severity: 'warning', minSamples: 2, messageVi: 'Phát hiện tai nghe' },
+  extra_person: { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện người khác trong phòng' },
+  tab_hidden: { severity: 'warning', minSamples: 1, messageVi: 'Bạn đã rời khỏi tab làm bài' },
+  window_blur: { severity: 'info', minSamples: 1, messageVi: 'Cửa sổ làm bài mất tiêu điểm' },
+  fullscreen_exit: { severity: 'warning', minSamples: 1, messageVi: 'Bạn đã thoát chế độ toàn màn hình' },
+  camera_lost: { severity: 'warning', minSamples: 1, messageVi: 'Mất tín hiệu camera' },
 };
 
 // ---------------------------------------------------------------------------
 // HIỆU CHỈNH DẤU
 // ---------------------------------------------------------------------------
 export const SIGN = {
-  headYawPositive:   (process.env.PROCTORING_HEAD_YAW_POSITIVE   ?? 'right') as 'left' | 'right',
-  headPitchPositive: (process.env.PROCTORING_HEAD_PITCH_POSITIVE ?? 'down')  as 'up' | 'down',
-  gazeYawPositive:   (process.env.PROCTORING_GAZE_YAW_POSITIVE   ?? 'left')  as 'left' | 'right',
-  gazePitchPositive: (process.env.PROCTORING_GAZE_PITCH_POSITIVE ?? 'up')    as 'up' | 'down',
+  headYawPositive: (process.env.PROCTORING_HEAD_YAW_POSITIVE ?? 'right') as 'left' | 'right',
+  headPitchPositive: (process.env.PROCTORING_HEAD_PITCH_POSITIVE ?? 'down') as 'up' | 'down',
+  gazeYawPositive: (process.env.PROCTORING_GAZE_YAW_POSITIVE ?? 'right') as 'left' | 'right',
+  gazePitchPositive: (process.env.PROCTORING_GAZE_PITCH_POSITIVE ?? 'up') as 'up' | 'down',
 };
 
 // ---------------------------------------------------------------------------
@@ -97,14 +97,14 @@ export interface ProctoringSettings {
 
 export const HEAD_PRESETS = {
   relaxed: { headYawThresholdDeg: 45, headPitchThresholdDeg: 30, headMinDurationMs: 3000 },
-  normal:  { headYawThresholdDeg: 35, headPitchThresholdDeg: 25, headMinDurationMs: 2000 },
-  strict:  { headYawThresholdDeg: 25, headPitchThresholdDeg: 18, headMinDurationMs: 1000 },
+  normal: { headYawThresholdDeg: 35, headPitchThresholdDeg: 25, headMinDurationMs: 2000 },
+  strict: { headYawThresholdDeg: 25, headPitchThresholdDeg: 18, headMinDurationMs: 1000 },
 } as const;
 
 export const GAZE_PRESETS = {
   relaxed: { gazeYawThresholdDeg: 26, gazePitchThresholdDeg: 30, gazeMinDurationMs: 2500 },
-  normal:  { gazeYawThresholdDeg: 20, gazePitchThresholdDeg: 26, gazeMinDurationMs: 1500 },
-  strict:  { gazeYawThresholdDeg: 16, gazePitchThresholdDeg: 22, gazeMinDurationMs: 1000 },
+  normal: { gazeYawThresholdDeg: 20, gazePitchThresholdDeg: 26, gazeMinDurationMs: 1500 },
+  strict: { gazeYawThresholdDeg: 16, gazePitchThresholdDeg: 22, gazeMinDurationMs: 1000 },
 } as const;
 
 /** Preset tổng (nút "Nhẹ nhàng / Cân bằng / Nghiêm ngặt" ở đầu Bước 3). FE lấy qua API, không hardcode. */
@@ -288,10 +288,10 @@ function sample(type: BehaviorType, active: boolean, minDurationMs: number, valu
 
 const OBJECT_RULES: Array<{ type: BehaviorType; classes: string[]; flag: keyof ProctoringSettings }> = [
   { type: 'object_cell_phone', classes: ['cell phone'], flag: 'detectPhone' },
-  { type: 'object_book',       classes: ['book'],       flag: 'detectDocument' },
-  { type: 'object_laptop',     classes: ['laptop'],     flag: 'detectSecondaryScreen' },
-  { type: 'object_tv',         classes: ['tv'],         flag: 'detectSecondaryScreen' },
-  { type: 'object_headphone',  classes: ['headphone'],  flag: 'detectHeadphone' },
+  { type: 'object_book', classes: ['book'], flag: 'detectDocument' },
+  { type: 'object_laptop', classes: ['laptop'], flag: 'detectSecondaryScreen' },
+  { type: 'object_tv', classes: ['tv'], flag: 'detectSecondaryScreen' },
+  { type: 'object_headphone', classes: ['headphone'], flag: 'detectHeadphone' },
 ];
 
 function directional(
@@ -304,9 +304,9 @@ function directional(
   const pitchVal = Math.abs(pitch);
   const yawVal = Math.abs(yaw);
   return [
-    sample(kind === 'head' ? 'head_turn_left' : 'gaze_left',  exceeds(yaw, yawThr, yawPos === 'left'),  minMs, yawVal),
+    sample(kind === 'head' ? 'head_turn_left' : 'gaze_left', exceeds(yaw, yawThr, yawPos === 'left'), minMs, yawVal),
     sample(kind === 'head' ? 'head_turn_right' : 'gaze_right', exceeds(yaw, yawThr, yawPos === 'right'), minMs, yawVal),
-    sample(t('pitch_up') === 'head_pitch_up' ? 'head_pitch_up' : 'gaze_up',     exceeds(pitch, pitchThr, pitchPos === 'up'),   minMs, pitchVal),
+    sample(t('pitch_up') === 'head_pitch_up' ? 'head_pitch_up' : 'gaze_up', exceeds(pitch, pitchThr, pitchPos === 'up'), minMs, pitchVal),
     sample(t('pitch_down') === 'head_pitch_down' ? 'head_pitch_down' : 'gaze_down', exceeds(pitch, pitchThr, pitchPos === 'down'), minMs, pitchVal),
   ];
 }

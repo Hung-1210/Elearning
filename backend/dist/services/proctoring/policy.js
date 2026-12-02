@@ -8,6 +8,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DEFAULT_SETTINGS = exports.EXAM_PRESETS = exports.GAZE_PRESETS = exports.HEAD_PRESETS = exports.SIGN = exports.BEHAVIOR_META = void 0;
 exports.resolveProctoringSettings = resolveProctoringSettings;
+exports.degradedModules = degradedModules;
 exports.buildRunFlags = buildRunFlags;
 exports.evaluateAnalysis = evaluateAnalysis;
 exports.cameraGapThresholdMs = cameraGapThresholdMs;
@@ -16,10 +17,10 @@ exports.BEHAVIOR_META = {
     head_turn_right: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang quay đầu sang phải)' },
     head_pitch_up: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang ngẩng đầu)' },
     head_pitch_down: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang cúi đầu)' },
-    gaze_left: { severity: 'info', minSamples: 2, messageVi: 'Ánh mắt lệch khỏi màn hình' },
-    gaze_right: { severity: 'info', minSamples: 2, messageVi: 'Ánh mắt lệch khỏi màn hình' },
-    gaze_up: { severity: 'info', minSamples: 2, messageVi: 'Ánh mắt lệch khỏi màn hình' },
-    gaze_down: { severity: 'info', minSamples: 2, messageVi: 'Ánh mắt lệch khỏi màn hình' },
+    gaze_left: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang liếc mắt sang trái)' },
+    gaze_right: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang liếc mắt sang phải)' },
+    gaze_up: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang nhìn lệch lên trên)' },
+    gaze_down: { severity: 'warning', minSamples: 2, messageVi: 'Vui lòng nhìn thẳng vào màn hình (đang nhìn lệch xuống dưới)' },
     no_face: { severity: 'warning', minSamples: 2, messageVi: 'Không thấy khuôn mặt trong khung hình' },
     multiple_faces: { severity: 'critical', minSamples: 2, messageVi: 'Phát hiện nhiều hơn một khuôn mặt' },
     identity_mismatch: { severity: 'critical', minSamples: 3, messageVi: 'Khuôn mặt không khớp với người đã xác thực' },
@@ -49,9 +50,9 @@ exports.HEAD_PRESETS = {
     strict: { headYawThresholdDeg: 25, headPitchThresholdDeg: 18, headMinDurationMs: 1000 },
 };
 exports.GAZE_PRESETS = {
-    relaxed: { gazeYawThresholdDeg: 40, gazePitchThresholdDeg: 30, gazeMinDurationMs: 3000 },
-    normal: { gazeYawThresholdDeg: 30, gazePitchThresholdDeg: 22, gazeMinDurationMs: 2000 },
-    strict: { gazeYawThresholdDeg: 22, gazePitchThresholdDeg: 15, gazeMinDurationMs: 1500 },
+    relaxed: { gazeYawThresholdDeg: 26, gazePitchThresholdDeg: 30, gazeMinDurationMs: 2500 },
+    normal: { gazeYawThresholdDeg: 20, gazePitchThresholdDeg: 26, gazeMinDurationMs: 1500 },
+    strict: { gazeYawThresholdDeg: 16, gazePitchThresholdDeg: 22, gazeMinDurationMs: 1000 },
 };
 /** Preset tổng (nút "Nhẹ nhàng / Cân bằng / Nghiêm ngặt" ở đầu Bước 3). FE lấy qua API, không hardcode. */
 exports.EXAM_PRESETS = {
@@ -75,7 +76,7 @@ exports.EXAM_PRESETS = {
     },
 };
 exports.DEFAULT_SETTINGS = {
-    enabled: false, verifyIdentity: true, detectIdentitySwap: true, identityRecheckIntervalSec: 30,
+    enabled: false, verifyIdentity: true, detectIdentitySwap: true, requireFaceProfile: true, identityRecheckIntervalSec: 30,
     identityThreshold: 0.45, detectNoFace: true, noFaceGraceSec: 5, detectMultipleFaces: true,
     trackHeadPose: true, headSensitivity: 'normal', ...exports.HEAD_PRESETS.normal,
     trackGaze: false, gazeSensitivity: 'normal', ...exports.GAZE_PRESETS.normal,
@@ -84,38 +85,77 @@ exports.DEFAULT_SETTINGS = {
     violationAction: 'warn_and_log', autoSubmitAfterViolations: 3,
     frameIntervalMs: 1500, evidenceRetentionDays: 90,
 };
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clamp = (v, lo, hi) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
+function normalizeSensitivity(raw) {
+    if (raw === 'relaxed' || raw === 'low')
+        return 'relaxed';
+    if (raw === 'normal' || raw === 'medium' || raw === 'balanced')
+        return 'normal';
+    if (raw === 'strict' || raw === 'high')
+        return 'strict';
+    if (raw === 'custom')
+        return 'custom';
+    return 'normal';
+}
+function normalizeViolationAction(raw) {
+    if (raw === 'log_only' || raw === 'warn_and_log' || raw === 'auto_submit')
+        return raw;
+    return 'warn_and_log';
+}
 /**
- * Chuẩn hóa input từ FE trước khi ghi DB: điền ngưỡng số từ preset (nếu sensitivity != custom)
- * và ép mọi giá trị vào khoảng hợp lệ (khớp CHECK trong SQL).
+ * Chuẩn hóa input từ FE trước khi ghi DB: điền ngưỡng số từ preset (nếu sensitivity != custom),
+ * ánh xạ tên mức nhạy cũ (low/medium/high -> relaxed/normal/strict) và ép mọi giá trị vào
+ * khoảng hợp lệ (khớp 100% CHECK constraint trong 002_exam_module.sql).
  */
 function resolveProctoringSettings(input) {
-    const s = { ...exports.DEFAULT_SETTINGS, ...input };
+    const definedOnly = {};
+    for (const [k, v] of Object.entries(input ?? {})) {
+        if (v !== undefined && v !== null) {
+            definedOnly[k] = v;
+        }
+    }
+    const s = { ...exports.DEFAULT_SETTINGS, ...definedOnly };
+    s.headSensitivity = normalizeSensitivity(input?.headSensitivity);
+    s.gazeSensitivity = normalizeSensitivity(input?.gazeSensitivity);
+    s.violationAction = normalizeViolationAction(input?.violationAction);
     if (s.headSensitivity !== 'custom')
         Object.assign(s, exports.HEAD_PRESETS[s.headSensitivity]);
     if (s.gazeSensitivity !== 'custom')
         Object.assign(s, exports.GAZE_PRESETS[s.gazeSensitivity]);
-    s.headYawThresholdDeg = clamp(Math.round(s.headYawThresholdDeg), 10, 80);
-    s.headPitchThresholdDeg = clamp(Math.round(s.headPitchThresholdDeg), 10, 60);
-    s.headMinDurationMs = clamp(Math.round(s.headMinDurationMs), 0, 30000);
-    s.gazeYawThresholdDeg = clamp(Math.round(s.gazeYawThresholdDeg), 10, 60);
-    s.gazePitchThresholdDeg = clamp(Math.round(s.gazePitchThresholdDeg), 10, 60);
-    s.gazeMinDurationMs = clamp(Math.round(s.gazeMinDurationMs), 0, 30000);
-    s.identityThreshold = clamp(s.identityThreshold, 0.2, 0.9);
-    s.identityRecheckIntervalSec = clamp(Math.round(s.identityRecheckIntervalSec), 10, 900);
-    s.noFaceGraceSec = clamp(Math.round(s.noFaceGraceSec), 1, 120);
-    s.objectConfThreshold = clamp(s.objectConfThreshold, 0.3, 0.95);
-    s.autoSubmitAfterViolations = clamp(Math.round(s.autoSubmitAfterViolations), 1, 20);
-    s.frameIntervalMs = clamp(Math.round(s.frameIntervalMs), 500, 10000);
-    s.evidenceRetentionDays = clamp(Math.round(s.evidenceRetentionDays), 1, 730);
+    s.headYawThresholdDeg = clamp(Math.round(Number(s.headYawThresholdDeg)), 10, 80);
+    s.headPitchThresholdDeg = clamp(Math.round(Number(s.headPitchThresholdDeg)), 10, 60);
+    s.headMinDurationMs = clamp(Math.round(Number(s.headMinDurationMs)), 0, 30000);
+    s.gazeYawThresholdDeg = clamp(Math.round(Number(s.gazeYawThresholdDeg)), 10, 60);
+    s.gazePitchThresholdDeg = clamp(Math.round(Number(s.gazePitchThresholdDeg)), 10, 60);
+    s.gazeMinDurationMs = clamp(Math.round(Number(s.gazeMinDurationMs)), 0, 30000);
+    s.identityThreshold = clamp(Number(s.identityThreshold), 0.2, 0.9);
+    s.identityRecheckIntervalSec = clamp(Math.round(Number(s.identityRecheckIntervalSec)), 10, 900);
+    s.noFaceGraceSec = clamp(Math.round(Number(s.noFaceGraceSec)), 1, 120);
+    s.objectConfThreshold = clamp(Number(s.objectConfThreshold), 0.3, 0.95);
+    s.autoSubmitAfterViolations = clamp(Math.round(Number(s.autoSubmitAfterViolations)), 1, 20);
+    s.frameIntervalMs = clamp(Math.round(Number(s.frameIntervalMs)), 500, 10000);
+    s.evidenceRetentionDays = clamp(Math.round(Number(s.evidenceRetentionDays)), 1, 730);
     return s;
 }
-function buildRunFlags(s, hasReference, identityCheckDue) {
+/** Module nào được yêu cầu mà không ra kết quả hợp lệ (unavailable/error) => AI degraded. */
+function degradedModules(a, run) {
+    const req = [
+        ['face', run.face, a.moduleStatus.face],
+        ['identity', run.identity, a.moduleStatus.identity],
+        ['headPose', run.headPose, a.moduleStatus.headPose],
+        ['gaze', run.gaze, a.moduleStatus.gaze],
+        ['objects', run.objects, a.moduleStatus.objects],
+    ];
+    return req
+        .filter(([, wanted, st]) => wanted && (st === 'unavailable' || st === 'error' || st === 'skipped_face_unavailable'))
+        .map(([name]) => name);
+}
+function buildRunFlags(s, hasReference, identityCheckDue, objectDue = true) {
     return {
         face: s.enabled,
         headPose: s.enabled && s.trackHeadPose,
         gaze: s.enabled && s.trackGaze,
-        objects: s.enabled && (s.detectPhone || s.detectDocument || s.detectSecondaryScreen ||
+        objects: s.enabled && objectDue && (s.detectPhone || s.detectDocument || s.detectSecondaryScreen ||
             s.detectHeadphone || s.detectExtraPerson),
         identity: s.enabled && (s.verifyIdentity || s.detectIdentitySwap) && hasReference && identityCheckDue,
     };
@@ -155,7 +195,8 @@ function evaluateAnalysis(a, s, run) {
     if (!s.enabled)
         return [];
     const out = [];
-    if (run.face) {
+    // faceCount === null => face detector không chạy/lỗi => KHÔNG phát mẫu (không kết luận gì).
+    if (run.face && a.moduleStatus.face === 'ok' && a.faceCount !== null) {
         if (s.detectNoFace)
             out.push(sample('no_face', a.faceCount === 0, s.noFaceGraceSec * 1000));
         if (s.detectMultipleFaces)
@@ -168,10 +209,10 @@ function evaluateAnalysis(a, s, run) {
     if (run.gaze && s.trackGaze && p?.gaze) {
         out.push(...directional('gaze', p.gaze.yaw, p.gaze.pitch, s.gazeYawThresholdDeg, s.gazePitchThresholdDeg, s.gazeMinDurationMs));
     }
-    if (run.identity && p && p.similarity !== null && p.similarity !== undefined) {
+    if (run.identity && a.moduleStatus.identity === 'ok' && p && p.similarity !== null && p.similarity !== undefined) {
         out.push(sample('identity_mismatch', p.similarity < s.identityThreshold, 0, 1 - p.similarity));
     }
-    if (run.objects) {
+    if (run.objects && a.moduleStatus.objects === 'ok') {
         const confident = a.objects.filter((o) => o.conf >= s.objectConfThreshold);
         for (const rule of OBJECT_RULES) {
             if (!s[rule.flag])

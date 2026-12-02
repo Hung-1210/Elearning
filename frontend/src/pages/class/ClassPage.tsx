@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { classApi, exerciseApi, meetingApi, documentApi, faceProfileApi, aiApi, examApi } from '../../api';
+import { classApi, exerciseApi, meetingApi, documentApi, faceProfileApi, aiApi, examApi, openProtectedFile } from '../../api';
 import { useAuthStore } from '../../store/authStore';
 import type {
   ClassInfo,
@@ -38,8 +38,6 @@ interface CategoryGroup {
   name: string;
   docs: { id: number; file_name: string }[];
 }
-
-const BACKEND_URL = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:3001';
 
 export default function ClassPage() {
   const { id } = useParams<{ id: string }>();
@@ -646,8 +644,6 @@ export default function ClassPage() {
     const raw = pathName.includes('/') ? pathName.split('/')[1] : pathName;
     return raw.includes('-') ? raw.substring(raw.indexOf('-') + 1) : raw;
   };
-
-  const getFileUrl = (pathName: string) => `${BACKEND_URL}/uploads/${pathName}`;
 
   const attachedDocIdsSet = useMemo(() => {
     return new Set(classDocs.map((d) => d.doc_id));
@@ -1303,9 +1299,11 @@ export default function ClassPage() {
                                 {ex.attachFiles.map((file) => (
                                   <a
                                     key={file.doc_id}
-                                    href={getFileUrl(file.file_name)}
-                                    target="_blank"
-                                    rel="noreferrer"
+                                    href="#open-file"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      void openProtectedFile(file.file_name);
+                                    }}
                                     className="badge badge-neutral"
                                     style={{ textDecoration: 'none', padding: '5px 10px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                                   >
@@ -1707,9 +1705,11 @@ export default function ClassPage() {
                               }}
                             >
                               <a
-                                href={getFileUrl(doc.file_name)}
-                                target="_blank"
-                                rel="noreferrer"
+                                href="#open-doc"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  void openProtectedFile(doc.file_name);
+                                }}
                                 style={{
                                   display: 'flex',
                                   alignItems: 'center',
@@ -2259,9 +2259,11 @@ export default function ClassPage() {
                         }}
                       >
                         <a
-                          href={getFileUrl(file.file_name)}
-                          target="_blank"
-                          rel="noreferrer"
+                          href="#open-sub-file"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            void openProtectedFile(file.file_name);
+                          }}
                           style={{ fontSize: 13, color: 'var(--color-text-primary)', textDecoration: 'none', fontWeight: 500 }}
                         >
                           📄 {getDisplayFileName(file.file_name)}

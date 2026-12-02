@@ -113,6 +113,7 @@ let policy: typeof import('../services/proctoring/policy.js');
 let visibility: typeof import('../services/exam/visibility.js');
 let examService: typeof import('../services/exam/exam.service.js');
 let exportService: typeof import('../services/exam/export.service.js');
+let gradingService: typeof import('../services/exam/grading.service.js');
 let storageService: typeof import('../services/proctoring/storage.js');
 let faceProfileService: typeof import('../services/face-profile.service.js');
 let attendanceService: typeof import('../services/attendance.service.js');
@@ -139,6 +140,7 @@ before(async () => {
   visibility = await import('../services/exam/visibility.js');
   examService = await import('../services/exam/exam.service.js');
   exportService = await import('../services/exam/export.service.js');
+  gradingService = await import('../services/exam/grading.service.js');
   storageService = await import('../services/proctoring/storage.js');
   faceProfileService = await import('../services/face-profile.service.js');
   attendanceService = await import('../services/attendance.service.js');
@@ -417,12 +419,17 @@ test('evaluateAnalysis (gaze): liếc mắt vượt ngưỡng phát mẫu warnin
     },
   }), 'g1');
   const samples = policy.evaluateAnalysis(parsed, gazeSettings, gazeFlags);
-  const gazeLeft = samples.find((s) => s.type === 'gaze_left');
-  const gazeRight = samples.find((s) => s.type === 'gaze_right');
-  assert.ok(gazeLeft && gazeLeft.active === true, 'yaw +24.5 > 20 => gaze_left active');
-  assert.equal(gazeLeft.severity, 'warning');
+  // Hướng của yaw dương do cấu hình PROCTORING_GAZE_YAW_POSITIVE quyết định (mặc định 'right').
+  const positiveIsLeft = policy.SIGN.gazeYawPositive === 'left';
+  const activeType = positiveIsLeft ? 'gaze_left' : 'gaze_right';
+  const inactiveType = positiveIsLeft ? 'gaze_right' : 'gaze_left';
+  const activeSample = samples.find((s) => s.type === activeType);
+  const inactiveSample = samples.find((s) => s.type === inactiveType);
+  assert.ok(activeSample && activeSample.active === true, `yaw +24.5 > 20 => ${activeType} active`);
+  assert.equal(activeSample.severity, 'warning');
   assert.ok(policy.BEHAVIOR_META.gaze_left.messageVi.includes('liếc mắt sang trái'));
-  assert.ok(gazeRight && gazeRight.active === false);
+  assert.ok(policy.BEHAVIOR_META.gaze_right.messageVi.includes('liếc mắt sang phải'));
+  assert.ok(inactiveSample && inactiveSample.active === false);
 });
 
 test('QuestionBank: createBankQuestion & updateBankQuestion COMMIT trước khi đọc lại từ pool (chống lỗi 404 READ COMMITTED)', async () => {
@@ -969,4 +976,16 @@ test('AI Question Generation & Gemini Client: chuẩn hóa ma trận 3x3, kiểm
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevKey;
   }
+});
+
+test('trừ điểm vi phạm hậu kiểm: preset (-25%, -50%, 0đ), điểm trừ tùy chỉnh & không âm', () => {
+  assert.equal(gradingService.resolvePenaltyScore(8, 'none'), 0);
+  assert.equal(gradingService.resolvePenaltyScore(8, 'percent_25'), 2);
+  assert.equal(gradingService.resolvePenaltyScore(8, 'percent_50'), 4);
+  assert.equal(gradingService.resolvePenaltyScore(8, 'zero'), 8);
+  assert.equal(gradingService.resolvePenaltyScore(8, 'custom', 1.75), 1.75);
+  assert.equal(gradingService.computeFinalScore(8, 1.75), 6.25);
+  assert.equal(gradingService.computeFinalScore(3, 5), 0);
+  assert.throws(() => gradingService.resolvePenaltyScore(8, 'custom', -1));
+  assert.throws(() => gradingService.resolvePenaltyScore(8, 'custom', Number.NaN));
 });

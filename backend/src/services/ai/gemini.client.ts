@@ -227,7 +227,7 @@ export async function generateText(opts: {
   let lastErr: unknown;
 
   for (const model of candidates) {
-    const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`;
 
     const generationConfig: Record<string, any> = {
       temperature: opts.temperature ?? 0.2,
@@ -297,7 +297,7 @@ export async function generateStructuredJson<T = any>(opts: {
   let lastErr: unknown;
 
   for (const model of candidates) {
-    const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`;
 
     const generationConfig: Record<string, any> = {
       temperature: opts.temperature ?? 0.35,
@@ -404,7 +404,7 @@ export async function streamGenerateText(opts: {
   let lastErr: unknown;
 
   for (const model of candidates) {
-    const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
 
     const generationConfig: Record<string, any> = {
       temperature: opts.temperature ?? 0.2,
@@ -523,7 +523,7 @@ async function embedSingleWithModel(
   text: string,
 ): Promise<number[]> {
   const modelResource = model.startsWith('models/') ? model : `models/${model}`;
-  const url = `${GEMINI_BASE_URL}/${modelResource}:embedContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${GEMINI_BASE_URL}/${modelResource}:embedContent`;
   const cleanText = (text || '').trim() || ' ';
 
   const res = await fetchWithRetry(
@@ -572,7 +572,7 @@ export async function embedBatch(
 
   for (const model of modelCandidates) {
     const modelResource = model.startsWith('models/') ? model : `models/${model}`;
-    const url = `${GEMINI_BASE_URL}/${modelResource}:batchEmbedContents?key=${encodeURIComponent(apiKey)}`;
+    const url = `${GEMINI_BASE_URL}/${modelResource}:batchEmbedContents`;
 
     try {
       const BATCH_SIZE = 50;

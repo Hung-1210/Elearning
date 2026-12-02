@@ -36,20 +36,21 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const exerciseController = __importStar(require("../controllers/exercise.controller.js"));
 const auth_middleware_js_1 = require("../middleware/auth.middleware.js");
+const class_access_middleware_js_1 = require("../middleware/class-access.middleware.js");
 const upload_middleware_js_1 = require("../middleware/upload.middleware.js");
 const router = (0, express_1.Router)();
 router.use(auth_middleware_js_1.requireLogin);
 // Exercises of a class
-router.get('/class/:classId', exerciseController.getExercisesByClass);
-// Lecturer routes
+router.get('/class/:classId', class_access_middleware_js_1.requireClassMembership, exerciseController.getExercisesByClass);
+// Lecturer routes (ownership verified in controller by classId / exerciseId)
 router.post('/', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.formOnly, exerciseController.createExercise);
 router.put('/:id', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.formOnly, exerciseController.updateExercise);
-router.delete('/:id', auth_middleware_js_1.requireLecturer, upload_middleware_js_1.formOnly, exerciseController.deleteExercise);
+router.delete('/:id', auth_middleware_js_1.requireLecturer, exerciseController.deleteExercise);
 router.get('/:id', auth_middleware_js_1.requireLecturer, exerciseController.getExerciseForLecturer);
 // Submission management (lecturer)
-router.get('/class/:classId/submissions/:exerciseId', auth_middleware_js_1.requireLecturer, exerciseController.getSubmissionStatus);
-router.get('/class/:classId/submissions/:exerciseId/download', auth_middleware_js_1.requireLecturer, exerciseController.downloadSubmissions);
-// Student submission routes
+router.get('/class/:classId/submissions/:exerciseId', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, exerciseController.getSubmissionStatus);
+router.get('/class/:classId/submissions/:exerciseId/download', auth_middleware_js_1.requireLecturer, class_access_middleware_js_1.requireClassOwnership, exerciseController.downloadSubmissions);
+// Student submission routes (membership & deadline verified in controller)
 router.post('/:exerciseId/submit', auth_middleware_js_1.requireStudent, upload_middleware_js_1.uploadArray, exerciseController.submitExercise);
 router.delete('/:exerciseId/submit', auth_middleware_js_1.requireStudent, upload_middleware_js_1.formOnly, exerciseController.unsubmitExercise);
 router.get('/:exerciseId/submit', auth_middleware_js_1.requireStudent, exerciseController.getSubmittedFiles);

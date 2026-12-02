@@ -374,10 +374,12 @@ router.put('/proctoring-events/:eventId/review', requireLogin, requireLecturer, 
   } catch (err) { sendError(res, err); }
 });
 
-/** Review kết luận tổng thể attempt */
+/** Review kết luận tổng thể attempt + cơ chế trừ điểm vi phạm linh hoạt */
 const ATTEMPT_VERDICTS = ['unreviewed', 'clean', 'suspected', 'confirmed_cheating'];
+const PENALTY_MODES = ['none', 'percent_25', 'percent_50', 'zero', 'custom'] as const;
 router.put('/attempts/:attemptId/review', requireLogin, requireLecturer, requireAttemptExamOwnership, async (req, res) => {
   try {
+    await gradingService.ensureGradingAuditSchema();
     const rawVerdict = req.body?.verdict;
     const verdict =
       rawVerdict === 'suspicious'
@@ -387,13 +389,60 @@ router.put('/attempts/:attemptId/review', requireLogin, requireLecturer, require
           : rawVerdict;
     const note = req.body?.note;
     if (!ATTEMPT_VERDICTS.includes(verdict)) throw new HttpError(400, 'Kết luận review không hợp lệ');
+
+    const attemptRow = await queryOne<{ total_score: string | null; max_score: string | null }>(
+      'SELECT total_score, max_score FROM exam_attempts WHERE id = $1',
+      [req.params.attemptId],
+    );
+    if (!attemptRow) throw new HttpError(404, 'Không tìm thấy bài thi');
+
+    const rawScore = Number(attemptRow.total_score ?? 0);
+    const maxScore = Number(attemptRow.max_score ?? 0);
+
+    let penaltyMode: gradingService.PenaltyMode = 'none';
+    let penaltyScore = 0;
+
+    if (verdict === 'confirmed_cheating' || verdict === 'suspected') {
+      const requestedMode = (req.body?.penaltyMode ?? req.body?.penalty_mode ?? 'none') as string;
+      if (!PENALTY_MODES.includes(requestedMode as any)) {
+        throw new HttpError(400, 'Chế độ trừ điểm vi phạm không hợp lệ');
+      }
+      penaltyMode = requestedMode as gradingService.PenaltyMode;
+      const customVal = req.body?.penaltyScore ?? req.body?.penalty_score;
+      if (penaltyMode === 'custom') {
+        const numericCustom = Number(customVal);
+        const upperLimit = Math.max(rawScore, maxScore, 0);
+        if (!Number.isFinite(numericCustom) || numericCustom < 0) {
+          throw new HttpError(400, 'Số điểm trừ tùy chỉnh phải là số không âm');
+        }
+        if (upperLimit > 0 && numericCustom > upperLimit) {
+          throw new HttpError(400, `Số điểm trừ không được vượt quá ${upperLimit} điểm`);
+        }
+      }
+      penaltyScore = gradingService.resolvePenaltyScore(rawScore, penaltyMode, Number(customVal));
+    }
+
     await query(
       `UPDATE exam_attempts
-          SET review_verdict = $2, review_note = $3, reviewed_by = $4, reviewed_at = NOW()
+          SET review_verdict = $2,
+              review_note = $3,
+              penalty_mode = $4,
+              penalty_score = $5,
+              reviewed_by = $6,
+              reviewed_at = NOW()
         WHERE id = $1`,
-      [req.params.attemptId, verdict, note ?? null, req.user!.userId],
+      [req.params.attemptId, verdict, note ?? null, penaltyMode, penaltyScore, req.user!.userId],
     );
-    ok(res, { updated: true, verdict });
+
+    const finalScore = gradingService.computeFinalScore(rawScore, penaltyScore);
+    ok(res, {
+      updated: true,
+      verdict,
+      raw_score: rawScore,
+      penalty_mode: penaltyMode,
+      penalty_score: penaltyScore,
+      final_score: finalScore,
+    });
   } catch (err) { sendError(res, err); }
 });
 
@@ -478,6 +527,7 @@ router.get('/classes/:classId/exams/student', requireLogin, requireStudent, requ
       ? await query<any>(
           `SELECT ea.id, ea.exam_id, ea.student_id, ea.attempt_no, ea.status, ea.submit_reason,
                   ea.started_at, ea.deadline_at, ea.submitted_at, ea.total_score, ea.max_score, ea.grading_status,
+                  COALESCE(ea.penalty_score, 0) AS penalty_score,
                   (SELECT COUNT(*) FROM proctoring_events pe
                     WHERE pe.attempt_id = ea.id AND pe.is_confirmed = TRUE)::int AS violation_count
              FROM exam_attempts ea
@@ -499,10 +549,16 @@ router.get('/classes/:classId/exams/student', requireLogin, requireStudent, requ
             examEndTime: e.end_time,
             now,
           });
+          const rawScore = a.total_score !== null && a.total_score !== undefined ? Number(a.total_score) : null;
+          const penalty = Math.max(0, Number(a.penalty_score ?? 0));
+          const { penalty_score: _omit, ...rest } = a;
           return {
-            ...a,
+            ...rest,
             resultVisible: vis.canSeeScore,
-            total_score: vis.canSeeScore ? a.total_score : null,
+            // Điểm hiển thị cho sinh viên là điểm chính thức (đã trừ điểm vi phạm hậu kiểm)
+            total_score:
+              vis.canSeeScore && rawScore !== null ? gradingService.computeFinalScore(rawScore, penalty) : null,
+            penalty_score: vis.canSeeScore ? penalty : null,
           };
         }),
     }));

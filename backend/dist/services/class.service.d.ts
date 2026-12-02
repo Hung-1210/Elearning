@@ -6,6 +6,7 @@ export declare function getAllLecturerClasses(lecturerId: number): Promise<Class
 export declare function getAllStudentClasses(studentId: number): Promise<ClassWithMeta[]>;
 export declare function getClassById(classId: number): Promise<ClassWithMeta | null>;
 export declare function checkClassExists(classId: number): Promise<boolean>;
+export declare function checkLecturerOwnsClass(lecturerId: number, classId: number): Promise<boolean>;
 export declare function checkUserAccessToClass(userId: number, classId: number): Promise<boolean>;
 export declare function joinClassWithInviteCode(studentId: number, inviteCode: string): Promise<{
     classId: number;

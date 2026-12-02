@@ -10,6 +10,9 @@ AI/venv
 
 AI/_pycache_
 
+__pycache__/
+*.pyc
+
 AI/tests
 
 .env
@@ -18,17 +21,11 @@ UI/
 
 uploads/
 private-uploads/
-
-backend-context-ai-proctored-exam.md
-
-HARD-TASK-ROADMAP.md
-
-plan-module-thi-online-backend.md
-
-plan_muc3_deploy.md
-
-plan_diem_danh_khuon_mat.md
-
-plan_rag_ai_cau_hoi.md
+backend/uploads
 
 Diagram/
+
+ssl/
+
+plan_deploy_vps.md
+

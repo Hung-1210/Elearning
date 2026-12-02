@@ -363,10 +363,19 @@ export async function getAttemptForStudent(clientOrPool: PoolClient | typeof poo
   }
 
   const remainingSeconds = Math.max(0, Math.floor((new Date(row.deadline_at).getTime() - Date.now()) / 1000));
+  const rawScore = row.total_score !== null && row.total_score !== undefined ? Number(row.total_score) : null;
+  const penaltyScore = Math.max(0, Number(row.penalty_score ?? 0));
+  const finalScore =
+    rawScore !== null ? Math.max(0, Math.round((rawScore - penaltyScore) * 100) / 100) : null;
 
   return {
     ...row,
-    total_score: canSeeScore ? row.total_score : null,
+    raw_score: canSeeScore ? rawScore : null,
+    penalty_score: canSeeScore ? penaltyScore : null,
+    penalty_mode: canSeeScore ? (row.penalty_mode ?? 'none') : null,
+    total_score: canSeeScore ? finalScore : null,
+    review_verdict: canSeeScore ? (row.review_verdict ?? 'unreviewed') : null,
+    review_note: canSeeScore ? (row.review_note ?? null) : null,
     resultVisible: canSeeScore,
     resultVisibilityReason,
     correct_count: correctCount,

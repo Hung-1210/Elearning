@@ -1,20 +1,77 @@
-import api from './axios';
+import api, { BACKEND_ORIGIN } from './axios';
+export { BACKEND_ORIGIN };
 import type { AuthPayload, ClassInfo, Exercise, Meeting, Doc, Student, SubmittedFile, ClassAttachFile, DocCategoryRaw } from '../types';
 
 // ── Auth ──────────────────────────────────────────────────────
 export const authApi = {
   login: (loginId: string, password: string) =>
     api.post<{ success: boolean; data: { accessToken: string; user: AuthPayload } }>('/auth/login', { loginId, password }),
-  signup: (name: string, loginId: string, password: string) =>
-    api.post('/auth/signup', { name, loginId, password }),
+  signup: (name: string, loginId: string, password: string, inviteCode: string) =>
+    api.post('/auth/signup', { name, loginId, password, inviteCode }),
   logout: () => api.post('/auth/logout'),
   getMe: () => api.get<{ success: boolean; data: { user: AuthPayload } }>('/auth/me'),
+  updateProfile: (name: string) =>
+    api.put<{ success: boolean; message: string; data: { user: AuthPayload } }>('/auth/profile', {
+      name,
+    }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api.put<{ success: boolean; message: string }>('/auth/change-password', {
       currentPassword,
       newPassword,
     }),
 };
+
+/** Open or download a protected uploaded file using the authenticated Axios session */
+export async function openProtectedFile(
+  fileName: string,
+  opts?: { page?: number },
+): Promise<void> {
+  const lower = fileName.toLowerCase();
+  const isPdf = lower.endsWith('.pdf');
+  const isPreviewable =
+    isPdf || /\.(png|jpe?g|webp|gif|txt|mp4|webm|mp3|wav)$/i.test(lower);
+
+  // Open blank tab synchronously during the click event so browsers don't block the popup
+  const popup = isPreviewable ? window.open('about:blank', '_blank') : null;
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {}
+  }
+
+  try {
+    const res = await api.get<Blob>('/files/view', {
+      params: { file: fileName },
+      responseType: 'blob',
+    });
+    const blob = res.data;
+    const blobUrl = URL.createObjectURL(blob);
+
+    if (isPreviewable && popup && !popup.closed) {
+      const targetUrl = isPdf && opts?.page ? `${blobUrl}#page=${opts.page}` : blobUrl;
+      popup.location.replace(targetUrl);
+    } else {
+      if (popup && !popup.closed) popup.close();
+      const raw = fileName.includes('/') ? fileName.split('/').pop() || fileName : fileName;
+      const displayName = raw.includes('-') ? raw.substring(raw.indexOf('-') + 1) : raw;
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = displayName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+  } catch (err: any) {
+    if (popup && !popup.closed) popup.close();
+    const msg =
+      err?.response?.status === 403
+        ? 'Bạn không có quyền truy cập tệp này.'
+        : 'Không thể mở tệp. Vui lòng thử lại.';
+    alert(msg);
+  }
+}
 
 // ── Classes ───────────────────────────────────────────────────
 export const classApi = {
@@ -152,7 +209,6 @@ export const questionBankApi = {
 };
 
 // ── Exam & Proctoring (Lecturer) ──────────────────────────────
-export const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:3001/api').replace(/\/api\/?$/, '');
 
 export const examApi = {
   listForClass: (classId: number | string) =>
@@ -246,7 +302,7 @@ export const examApi = {
   fetchEvidenceBlob: (attemptId: number | string, evidenceId: number | string) =>
     api.get<Blob>(`/attempts/${attemptId}/evidence/${evidenceId}`, { responseType: 'blob' }),
   getViolations: (examId: number | string, onlyFlagged = false) =>
-    api.get<{ success: boolean; data: { exam: any; violations: any[]; analytics: any } }>(`/exams/${examId}/violations`, { params: { onlyFlagged } }),
+    api.get<{ success: boolean; data: { exam: any; violations: any[]; analytics: any; attempt_summaries?: any[] } }>(`/exams/${examId}/violations`, { params: { onlyFlagged } }),
   exportViolationsFile: (examId: number | string, format: 'xlsx' | 'csv' = 'xlsx') =>
     api.get<Blob>(`/exams/${examId}/violations/export`, {
       params: { format },
@@ -258,8 +314,21 @@ export const examApi = {
     api.get<{ success: boolean; data: any[] }>(`/attempts/${attemptId}/timeline`),
   reviewEvent: (eventId: number | string, status: string, note?: string) =>
     api.put(`/proctoring-events/${eventId}/review`, { status, note }),
-  reviewAttempt: (attemptId: number | string, verdict: string, note?: string) =>
-    api.put(`/attempts/${attemptId}/review`, { verdict, note }),
+  reviewAttempt: (
+    attemptId: number | string,
+    verdict: string,
+    note?: string,
+    penalty?: {
+      penaltyMode?: 'none' | 'percent_25' | 'percent_50' | 'zero' | 'custom';
+      penaltyScore?: number;
+    },
+  ) =>
+    api.put(`/attempts/${attemptId}/review`, {
+      verdict,
+      note,
+      ...(penalty?.penaltyMode !== undefined ? { penaltyMode: penalty.penaltyMode } : {}),
+      ...(penalty?.penaltyScore !== undefined ? { penaltyScore: penalty.penaltyScore } : {}),
+    }),
 
   // Grading
   listGrading: (examId: number | string) =>

@@ -38,6 +38,11 @@ interface ResultState {
   allowReview: boolean;
   gradingStatus: 'auto_graded' | 'needs_manual' | 'graded' | string;
   score: number | null;
+  rawScore: number | null;
+  penaltyScore: number;
+  penaltyMode: string | null;
+  reviewVerdict: string | null;
+  reviewNote: string | null;
   maxScore: number;
   correctCount: number | null;
   objectiveCount: number;
@@ -84,10 +89,18 @@ export const ExamResultPage: React.FC = () => {
         ).length;
 
         const resultVisible = Boolean(attempt.resultVisible);
-        const rawScore =
+        const finalScore =
           resultVisible && attempt.total_score !== null && attempt.total_score !== undefined
             ? Number(attempt.total_score)
             : null;
+        const originalRawScore =
+          resultVisible && attempt.raw_score !== null && attempt.raw_score !== undefined
+            ? Number(attempt.raw_score)
+            : finalScore;
+        const penaltyScore =
+          resultVisible && attempt.penalty_score !== null && attempt.penalty_score !== undefined
+            ? Math.max(0, Number(attempt.penalty_score))
+            : 0;
 
         setResultData({
           attemptId: Number(attempt.id),
@@ -106,7 +119,12 @@ export const ExamResultPage: React.FC = () => {
           resultVisibilityReason: attempt.resultVisibilityReason || null,
           allowReview: Boolean(attempt.exam?.allow_review),
           gradingStatus: attempt.grading_status || 'graded',
-          score: rawScore,
+          score: finalScore,
+          rawScore: originalRawScore,
+          penaltyScore,
+          penaltyMode: resultVisible ? attempt.penalty_mode || null : null,
+          reviewVerdict: resultVisible ? attempt.review_verdict || null : null,
+          reviewNote: resultVisible ? attempt.review_note || null : null,
           maxScore: Number(attempt.max_score ?? 10),
           correctCount: typeof attempt.correct_count === 'number' ? attempt.correct_count : null,
           objectiveCount,
@@ -268,6 +286,28 @@ export const ExamResultPage: React.FC = () => {
                         {resultData.correctCount} / {resultData.objectiveCount} câu
                       </strong>
                     </p>
+                  )}
+                  {resultData.penaltyScore > 0 && (
+                    <div className="result-penalty-breakdown">
+                      <div className="rpb-title">
+                        <FiAlertCircle size={15} />
+                        <span>Điều chỉnh điểm sau hậu kiểm vi phạm quy chế thi</span>
+                      </div>
+                      <div className="rpb-metrics">
+                        <span>
+                          Điểm bài làm gốc: <strong>{resultData.rawScore ?? 0}đ</strong>
+                        </span>
+                        <span className="rpb-deduct">
+                          Trừ vi phạm: <strong>-{resultData.penaltyScore}đ</strong>
+                        </span>
+                        <span>
+                          Điểm chính thức: <strong>{resultData.score ?? 0}/{resultData.maxScore}đ</strong>
+                        </span>
+                      </div>
+                      {resultData.reviewNote && (
+                        <p className="rpb-note">Ghi chú giảng viên: {resultData.reviewNote}</p>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

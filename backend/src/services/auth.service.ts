@@ -1,54 +1,61 @@
 import bcrypt from 'bcrypt';
-import { v4 as uuidv4 } from 'uuid';
-import { query, queryOne } from '../config/database.js';
+import { query, queryOne, withTransaction } from '../config/database.js';
+import { sha256Hex } from '../middleware/security.middleware.js';
 import { UserRow, LoginIdRow, AuthPayload } from '../models/types.js';
 
-const SALT_ROUNDS = 10;
+const SALT_ROUNDS = 12;
 
 export async function signupLecturer(
   name: string,
   loginId: string,
   password: string
 ): Promise<AuthPayload> {
-  // Check if loginId already exists
-  const existing = await queryOne<LoginIdRow>(
-    'SELECT id FROM user_login_id WHERE login_id = $1',
-    [loginId]
-  );
-  if (existing) {
-    throw new Error('Tên đăng nhập đã tồn tại');
+  const cleanName = name.trim();
+  const cleanLoginId = loginId.trim();
+
+  if (!cleanName || !cleanLoginId) {
+    throw new Error('Vui lòng điền đầy đủ họ tên và tên đăng nhập');
+  }
+  if (password.length < 6) {
+    throw new Error('Mật khẩu phải có tối thiểu 6 ký tự');
   }
 
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
-  // Insert user
-  const userRow = await queryOne<UserRow>(
-    `INSERT INTO users (is_lecturer, name, password) VALUES (TRUE, $1, $2) RETURNING *`,
-    [name, hashedPassword]
-  );
-  if (!userRow) throw new Error('Không thể tạo tài khoản');
+  return withTransaction(async (client) => {
+    const existing = await client.query<LoginIdRow>(
+      'SELECT id FROM user_login_id WHERE login_id = $1',
+      [cleanLoginId]
+    );
+    if (existing.rows.length > 0) {
+      throw new Error('Tên đăng nhập đã tồn tại');
+    }
 
-  // Insert into lecturers table
-  await query('INSERT INTO lecturers (id) VALUES ($1)', [userRow.id]);
+    const userRes = await client.query<UserRow>(
+      `INSERT INTO users (is_lecturer, name, password) VALUES (TRUE, $1, $2) RETURNING *`,
+      [cleanName, hashedPassword]
+    );
+    const userRow = userRes.rows[0];
+    if (!userRow) throw new Error('Không thể tạo tài khoản');
 
-  // Insert login_id
-  await query(
-    'INSERT INTO user_login_id (user_id, login_id) VALUES ($1, $2)',
-    [userRow.id, loginId]
-  );
+    await client.query('INSERT INTO lecturers (id) VALUES ($1)', [userRow.id]);
+    await client.query(
+      'INSERT INTO user_login_id (user_id, login_id) VALUES ($1, $2)',
+      [userRow.id, cleanLoginId]
+    );
 
-  return {
-    userId: userRow.id,
-    name: userRow.name,
-    isLecturer: true,
-  };
+    return {
+      userId: userRow.id,
+      name: userRow.name,
+      isLecturer: true,
+    };
+  });
 }
 
 export async function loginUser(
   loginId: string,
   enteredPassword: string
 ): Promise<AuthPayload> {
-  // Find user by login_id
   const row = await queryOne<{
     id: number;
     name: string;
@@ -60,16 +67,17 @@ export async function loginUser(
      FROM users u
      JOIN user_login_id ul ON u.id = ul.user_id
      WHERE ul.login_id = $1`,
-    [loginId]
+    [loginId.trim()]
   );
 
+  // Unified error message to prevent account enumeration
   if (!row) {
-    throw new Error('Tên tài khoản không chính xác');
+    throw new Error('Tên đăng nhập hoặc mật khẩu không chính xác');
   }
 
   const passwordIsCorrect = await bcrypt.compare(enteredPassword, row.password);
   if (!passwordIsCorrect) {
-    throw new Error('Mật khẩu không chính xác');
+    throw new Error('Tên đăng nhập hoặc mật khẩu không chính xác');
   }
 
   return {
@@ -85,57 +93,41 @@ export async function signupAndAddStudentToClass(
   password: string,
   classId: number
 ): Promise<void> {
-  // Check if loginId exists
-  const existingLogin = await queryOne<LoginIdRow>(
-    'SELECT id FROM user_login_id WHERE login_id = $1',
-    [loginId]
+  const cleanLoginId = loginId.trim();
+  const existingLogin = await queryOne<{ user_id: number }>(
+    'SELECT user_id FROM user_login_id WHERE login_id = $1',
+    [cleanLoginId]
   );
 
-  let studentId: number;
-
   if (existingLogin) {
-    // Student already has account — check if already in class
-    const userRow = await queryOne<{ user_id: number }>(
-      'SELECT user_id FROM user_login_id WHERE login_id = $1',
-      [loginId]
-    );
-    if (!userRow) throw new Error('Không tìm thấy tài khoản');
-    studentId = userRow.user_id;
-
-    // Check if student is in the class
     const inClass = await queryOne(
       'SELECT 1 FROM classes_n_students WHERE class_id = $1 AND student_id = $2',
-      [classId, studentId]
+      [classId, existingLogin.user_id]
     );
     if (inClass) throw new Error('Học viên đã có mặt trong lớp');
-
     throw new Error('Học viên đã có tài khoản từ trước');
   }
 
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
-  // Insert user
-  const userRow = await queryOne<UserRow>(
-    `INSERT INTO users (is_lecturer, name, password) VALUES (FALSE, $1, $2) RETURNING *`,
-    [name, hashedPassword]
-  );
-  if (!userRow) throw new Error('Không thể tạo tài khoản');
-  studentId = userRow.id;
+  await withTransaction(async (client) => {
+    const userRes = await client.query<UserRow>(
+      `INSERT INTO users (is_lecturer, name, password) VALUES (FALSE, $1, $2) RETURNING *`,
+      [name.trim(), hashedPassword]
+    );
+    const userRow = userRes.rows[0];
+    if (!userRow) throw new Error('Không thể tạo tài khoản');
 
-  // Insert into students table
-  await query('INSERT INTO students (id) VALUES ($1)', [studentId]);
-
-  // Insert login_id
-  await query(
-    'INSERT INTO user_login_id (user_id, login_id) VALUES ($1, $2)',
-    [studentId, loginId]
-  );
-
-  // Add to class
-  await query(
-    'INSERT INTO classes_n_students (class_id, student_id) VALUES ($1, $2)',
-    [classId, studentId]
-  );
+    await client.query('INSERT INTO students (id) VALUES ($1)', [userRow.id]);
+    await client.query(
+      'INSERT INTO user_login_id (user_id, login_id) VALUES ($1, $2)',
+      [userRow.id, cleanLoginId]
+    );
+    await client.query(
+      'INSERT INTO classes_n_students (class_id, student_id) VALUES ($1, $2)',
+      [classId, userRow.id]
+    );
+  });
 }
 
 export async function saveRefreshToken(
@@ -143,25 +135,40 @@ export async function saveRefreshToken(
   token: string,
   expiresAt: Date
 ): Promise<void> {
+  const tokenHash = sha256Hex(token);
   await query(
     'INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES ($1, $2, $3)',
-    [userId, token, expiresAt]
+    [userId, tokenHash, expiresAt]
   );
 }
 
 export async function findRefreshToken(token: string) {
+  const tokenHash = sha256Hex(token);
+  // Matches hashed token (new) or legacy plaintext token (backward-compatible)
   return queryOne<{ id: number; user_id: number; expires_at: Date }>(
-    'SELECT id, user_id, expires_at FROM refresh_tokens WHERE token = $1',
-    [token]
+    'SELECT id, user_id, expires_at FROM refresh_tokens WHERE token = $1 OR token = $2',
+    [tokenHash, token]
   );
 }
 
 export async function deleteRefreshToken(token: string): Promise<void> {
-  await query('DELETE FROM refresh_tokens WHERE token = $1', [token]);
+  const tokenHash = sha256Hex(token);
+  await query(
+    'DELETE FROM refresh_tokens WHERE token = $1 OR token = $2',
+    [tokenHash, token]
+  );
+}
+
+export async function deleteRefreshTokenById(id: number): Promise<void> {
+  await query('DELETE FROM refresh_tokens WHERE id = $1', [id]);
 }
 
 export async function deleteAllUserRefreshTokens(userId: number): Promise<void> {
   await query('DELETE FROM refresh_tokens WHERE user_id = $1', [userId]);
+}
+
+export async function deleteExpiredRefreshTokens(): Promise<void> {
+  await query('DELETE FROM refresh_tokens WHERE expires_at < NOW()');
 }
 
 export async function getUserProfileInfo(userId: number) {
@@ -184,6 +191,18 @@ export async function getUserProfileInfo(userId: number) {
     isLecturer: row.is_lecturer,
     loginId: row.login_id ?? '',
   };
+}
+
+export async function updateUserName(userId: number, newName: string) {
+  const cleanName = newName.trim();
+  if (!cleanName || cleanName.length < 2) {
+    throw new Error('Họ và tên phải có ít nhất 2 ký tự');
+  }
+  if (cleanName.length > 100) {
+    throw new Error('Họ và tên không được vượt quá 100 ký tự');
+  }
+  await query('UPDATE users SET name = $2 WHERE id = $1', [userId, cleanName]);
+  return getUserProfileInfo(userId);
 }
 
 export async function changeUserPassword(
@@ -215,6 +234,9 @@ export async function changeUserPassword(
   }
 
   const hashedNewPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
-  await query('UPDATE users SET password = $2 WHERE id = $1', [userId, hashedNewPassword]);
+  await withTransaction(async (client) => {
+    await client.query('UPDATE users SET password = $2 WHERE id = $1', [userId, hashedNewPassword]);
+    // Revoke all old refresh tokens across devices after password change
+    await client.query('DELETE FROM refresh_tokens WHERE user_id = $1', [userId]);
+  });
 }
-

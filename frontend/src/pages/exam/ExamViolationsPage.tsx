@@ -92,6 +92,72 @@ interface TimelineEpisode {
   review_status: string;
 }
 
+type PenaltyMode = 'none' | 'percent_25' | 'percent_50' | 'zero' | 'custom';
+
+interface AttemptScoreSummary {
+  attempt_id: string;
+  raw_score: number;
+  max_score: number;
+  penalty_score: number;
+  penalty_mode: PenaltyMode;
+  final_score: number;
+  review_verdict: string | null;
+  review_note: string | null;
+}
+
+const PENALTY_OPTIONS: Array<{ mode: PenaltyMode; label: string }> = [
+  { mode: 'none', label: 'Không trừ (0đ)' },
+  { mode: 'percent_25', label: 'Trừ 25%' },
+  { mode: 'percent_50', label: 'Trừ 50%' },
+  { mode: 'zero', label: 'Hủy bài (0đ)' },
+  { mode: 'custom', label: 'Tùy chỉnh' },
+];
+
+function computePenaltyPreview(
+  rawScore: number,
+  maxScore: number,
+  mode: PenaltyMode,
+  customInput: string,
+) {
+  const safeRaw = Math.max(0, Number.isFinite(rawScore) ? rawScore : 0);
+  const maxDeduct = Math.max(safeRaw, Math.max(0, Number.isFinite(maxScore) ? maxScore : 0));
+  let penalty = 0;
+  let error: string | null = null;
+
+  if (mode === 'percent_25') {
+    penalty = Math.round(safeRaw * 0.25 * 100) / 100;
+  } else if (mode === 'percent_50') {
+    penalty = Math.round(safeRaw * 0.5 * 100) / 100;
+  } else if (mode === 'zero') {
+    penalty = Math.round(safeRaw * 100) / 100;
+  } else if (mode === 'custom') {
+    const trimmed = customInput.trim();
+    if (!trimmed) {
+      error = 'Nhập số điểm muốn trừ (≥ 0)';
+    } else {
+      const parsed = Number(trimmed);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        error = 'Số điểm trừ phải là số ≥ 0';
+      } else if (parsed > maxDeduct) {
+        error = `Số điểm trừ không vượt quá ${maxDeduct}đ`;
+        penalty = maxDeduct;
+      } else {
+        penalty = Math.round(parsed * 100) / 100;
+      }
+    }
+  }
+
+  const finalScore = Math.max(0, Math.round((safeRaw - penalty) * 100) / 100);
+  return { penalty, finalScore, maxDeduct, error };
+}
+
+function formatVerdictBadge(verdict?: string | null): { label: string; cls: string } {
+  if (verdict === 'confirmed_cheating') return { label: 'Xác nhận gian lận', cls: 'v-cheating' };
+  if (verdict === 'suspected') return { label: 'Cần xem xét', cls: 'v-suspected' };
+  if (verdict === 'clean') return { label: 'Hợp lệ', cls: 'v-clean' };
+  return { label: 'Chưa kết luận', cls: 'v-pending' };
+}
+
 export const ExamViolationsPage: React.FC = () => {
   const { examId } = useParams<{ examId: string }>();
   const navigate = useNavigate();
@@ -112,9 +178,12 @@ export const ExamViolationsPage: React.FC = () => {
 
   // Thí sinh đang được chọn để xem 6 thẻ Telemetry & Timeline chi tiết bên phải (image9.png)
   const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
+  const [attemptSummaries, setAttemptSummaries] = useState<AttemptScoreSummary[]>([]);
   const [behaviorStats, setBehaviorStats] = useState<BehaviorStat[]>([]);
   const [attemptTimeline, setAttemptTimeline] = useState<TimelineEpisode[]>([]);
   const [verdictNote, setVerdictNote] = useState('');
+  const [penaltyMode, setPenaltyMode] = useState<PenaltyMode>('none');
+  const [customPenaltyInput, setCustomPenaltyInput] = useState('');
   const [savingVerdict, setSavingVerdict] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'xlsx' | 'csv' | null>(null);
   const [toastNotice, setToastNotice] = useState<{
@@ -134,6 +203,22 @@ export const ExamViolationsPage: React.FC = () => {
   const [evidenceBlobUrl, setEvidenceBlobUrl] = useState<string | null>(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [modalReviewNote, setModalReviewNote] = useState('');
+  const [modalPenaltyMode, setModalPenaltyMode] = useState<'keep' | PenaltyMode>('keep');
+  const [modalCustomPenalty, setModalCustomPenalty] = useState('');
+  const [savingModalReview, setSavingModalReview] = useState(false);
+
+  const selectedAttemptSummary = useMemo(
+    () => attemptSummaries.find((a) => a.attempt_id === selectedAttemptId) ?? null,
+    [attemptSummaries, selectedAttemptId],
+  );
+
+  const evidenceAttemptSummary = useMemo(
+    () =>
+      selectedEvidence
+        ? attemptSummaries.find((a) => a.attempt_id === selectedEvidence.attempt_id) ?? null
+        : null,
+    [attemptSummaries, selectedEvidence],
+  );
 
   useEffect(() => {
     classApi.getAll().then((res) => setAllClasses(res.data.data || [])).catch(() => {});
@@ -149,6 +234,7 @@ export const ExamViolationsPage: React.FC = () => {
       setExamInfo(data?.exam || null);
       setViolations(list);
       setAnalytics(data?.analytics || null);
+      setAttemptSummaries(Array.isArray(data?.attempt_summaries) ? data.attempt_summaries : []);
       setSelectedAttemptId((prev) => {
         if (prev && list.some((v) => v.attempt_id === prev)) return prev;
         if (queryAttemptId && list.some((v) => v.attempt_id === queryAttemptId)) return queryAttemptId;
@@ -158,6 +244,7 @@ export const ExamViolationsPage: React.FC = () => {
       console.error('Lỗi tải nhật ký vi phạm:', err);
       setViolations([]);
       setAnalytics(null);
+      setAttemptSummaries([]);
     } finally {
       setLoading(false);
     }
@@ -194,6 +281,24 @@ export const ExamViolationsPage: React.FC = () => {
     };
   }, [selectedAttemptId]);
 
+  // Đồng bộ ghi chú và mức trừ điểm theo thí sinh đang chọn
+  useEffect(() => {
+    if (!selectedAttemptSummary) {
+      setVerdictNote('');
+      setPenaltyMode('none');
+      setCustomPenaltyInput('');
+      return;
+    }
+    setVerdictNote(selectedAttemptSummary.review_note || '');
+    const mode = selectedAttemptSummary.penalty_mode || 'none';
+    setPenaltyMode(mode);
+    setCustomPenaltyInput(
+      mode === 'custom' && selectedAttemptSummary.penalty_score > 0
+        ? String(selectedAttemptSummary.penalty_score)
+        : '',
+    );
+  }, [selectedAttemptSummary]);
+
   // Tải ảnh bằng chứng thật qua JWT (không dùng static URL công khai)
   useEffect(() => {
     let activeUrl: string | null = null;
@@ -203,6 +308,13 @@ export const ExamViolationsPage: React.FC = () => {
       return;
     }
     setModalReviewNote(selectedEvidence.review_note || '');
+    setModalPenaltyMode('keep');
+    const summary = attemptSummaries.find((a) => a.attempt_id === selectedEvidence.attempt_id);
+    setModalCustomPenalty(
+      summary && summary.penalty_mode === 'custom' && summary.penalty_score > 0
+        ? String(summary.penalty_score)
+        : '',
+    );
     if (!selectedEvidence.evidence_id) {
       setEvidenceBlobUrl(null);
       setEvidenceLoading(false);
@@ -235,37 +347,142 @@ export const ExamViolationsPage: React.FC = () => {
     record: ViolationRecord,
     status: 'confirmed_cheating' | 'dismissed',
     note?: string,
+    applyModalPenalty?: { mode: 'keep' | PenaltyMode; customInput: string },
   ) => {
+    const shouldApplyPenalty =
+      status === 'confirmed_cheating' && applyModalPenalty && applyModalPenalty.mode !== 'keep';
+
+    let customScore: number | undefined;
+    if (shouldApplyPenalty && applyModalPenalty.mode === 'custom') {
+      const summary = attemptSummaries.find((a) => a.attempt_id === record.attempt_id);
+      const check = computePenaltyPreview(
+        summary?.raw_score ?? 0,
+        summary?.max_score ?? Number(examInfo?.max_score ?? 10),
+        'custom',
+        applyModalPenalty.customInput,
+      );
+      if (check.error) {
+        showToast(check.error, 'error');
+        return;
+      }
+      customScore = check.penalty;
+    }
+
+    setSavingModalReview(true);
     try {
       await examApi.reviewEvent(record.event_id, status, note);
+      let penaltyResult: { penalty_score?: number; final_score?: number } | null = null;
+      if (shouldApplyPenalty) {
+        const res = await examApi.reviewAttempt(
+          record.attempt_id,
+          'confirmed_cheating',
+          note?.trim() || undefined,
+          {
+            penaltyMode: applyModalPenalty.mode as PenaltyMode,
+            penaltyScore: customScore,
+          },
+        );
+        penaltyResult = res.data?.data || null;
+      }
+
       await loadViolations();
       if (selectedEvidence && selectedEvidence.event_id === record.event_id) {
         setSelectedEvidence((prev) =>
           prev ? { ...prev, review_status: status, review_note: note ?? prev.review_note } : null,
         );
+        if (shouldApplyPenalty) {
+          setModalPenaltyMode('keep');
+        }
       }
-      showToast(
-        status === 'confirmed_cheating'
-          ? 'Đã đánh dấu xác nhận vi phạm cho sự kiện.'
-          : 'Đã đánh dấu bỏ qua cảnh báo nhầm.',
-        'success',
-      );
+
+      if (shouldApplyPenalty && penaltyResult) {
+        const deducted = Number(penaltyResult.penalty_score ?? 0);
+        const finalSc = Number(penaltyResult.final_score ?? 0);
+        showToast(
+          deducted > 0
+            ? `Đã xác nhận vi phạm và trừ ${deducted}đ (điểm chính thức: ${finalSc}đ).`
+            : `Đã xác nhận vi phạm và đặt mức trừ 0đ (điểm chính thức: ${finalSc}đ).`,
+          'success',
+        );
+      } else {
+        showToast(
+          status === 'confirmed_cheating'
+            ? 'Đã đánh dấu xác nhận vi phạm cho sự kiện.'
+            : 'Đã đánh dấu bỏ qua cảnh báo nhầm.',
+          'success',
+        );
+      }
     } catch (err: any) {
       showToast(
         err.response?.data?.error || 'Không thể cập nhật trạng thái duyệt sự kiện.',
         'error',
       );
+    } finally {
+      setSavingModalReview(false);
     }
   };
 
   const handleAttemptVerdict = async (verdict: 'clean' | 'suspected' | 'confirmed_cheating') => {
     if (!selectedAttemptId) return;
+
+    const effectiveMode: PenaltyMode = verdict === 'clean' ? 'none' : penaltyMode;
+    let customScore: number | undefined;
+
+    if (effectiveMode === 'custom') {
+      const check = computePenaltyPreview(
+        selectedAttemptSummary?.raw_score ?? 0,
+        selectedAttemptSummary?.max_score ?? Number(examInfo?.max_score ?? 10),
+        'custom',
+        customPenaltyInput,
+      );
+      if (check.error) {
+        showToast(check.error, 'error');
+        return;
+      }
+      customScore = check.penalty;
+    }
+
     setSavingVerdict(true);
     try {
-      await examApi.reviewAttempt(selectedAttemptId, verdict, verdictNote.trim() || undefined);
+      const res = await examApi.reviewAttempt(
+        selectedAttemptId,
+        verdict,
+        verdictNote.trim() || undefined,
+        {
+          penaltyMode: effectiveMode,
+          penaltyScore: effectiveMode === 'custom' ? customScore : undefined,
+        },
+      );
+      const updated = res.data?.data;
+      if (updated) {
+        setAttemptSummaries((prev) =>
+          prev.map((item) =>
+            item.attempt_id === selectedAttemptId
+              ? {
+                  ...item,
+                  raw_score: Number(updated.raw_score ?? item.raw_score),
+                  penalty_mode: (updated.penalty_mode ?? effectiveMode) as PenaltyMode,
+                  penalty_score: Number(updated.penalty_score ?? 0),
+                  final_score: Number(updated.final_score ?? item.final_score),
+                  review_verdict: verdict,
+                  review_note: verdictNote.trim() || null,
+                }
+              : item,
+          ),
+        );
+      }
       const label =
         verdict === 'confirmed_cheating' ? 'Xác nhận gian lận' : verdict === 'suspected' ? 'Cần xem xét' : 'Hợp lệ';
-      showToast(`Đã lưu kết luận "${label}" cho bài thi của thí sinh.`, 'success');
+      const deducted = Number(updated?.penalty_score ?? 0);
+      const finalSc = Number(updated?.final_score ?? selectedAttemptSummary?.final_score ?? 0);
+      showToast(
+        verdict === 'clean'
+          ? `Đã lưu kết luận "${label}" và khôi phục điểm gốc (${finalSc}đ).`
+          : deducted > 0
+            ? `Đã lưu kết luận "${label}", trừ ${deducted}đ → điểm chính thức ${finalSc}đ.`
+            : `Đã lưu kết luận "${label}" (không trừ điểm, điểm hiện tại ${finalSc}đ).`,
+        'success',
+      );
     } catch (err: any) {
       showToast(err.response?.data?.error || 'Không thể lưu kết luận hậu kiểm.', 'error');
     } finally {
@@ -855,7 +1072,88 @@ export const ExamViolationsPage: React.FC = () => {
                     </div>
 
                     <div className="attempt-verdict-box">
-                      <label>Kết luận hậu kiểm cho {selectedStudentObj.student_name}:</label>
+                      <div className="verdict-box-head">
+                        <label>Kết luận hậu kiểm & Trừ điểm cho {selectedStudentObj.student_name}:</label>
+                        {selectedAttemptSummary && (
+                          <span
+                            className={`verdict-status-pill ${formatVerdictBadge(selectedAttemptSummary.review_verdict).cls}`}
+                          >
+                            {formatVerdictBadge(selectedAttemptSummary.review_verdict).label}
+                          </span>
+                        )}
+                      </div>
+
+                      {selectedAttemptSummary && (() => {
+                        const preview = computePenaltyPreview(
+                          selectedAttemptSummary.raw_score,
+                          selectedAttemptSummary.max_score,
+                          penaltyMode,
+                          customPenaltyInput,
+                        );
+                        return (
+                          <div className="penalty-control-panel">
+                            <div className="penalty-score-strip">
+                              <span>
+                                Điểm bài làm: <strong>{selectedAttemptSummary.raw_score}/{selectedAttemptSummary.max_score}đ</strong>
+                              </span>
+                              <span>
+                                Đang trừ:{' '}
+                                <strong className={selectedAttemptSummary.penalty_score > 0 ? 'text-danger' : ''}>
+                                  -{selectedAttemptSummary.penalty_score}đ
+                                </strong>
+                              </span>
+                              <span>
+                                Chính thức: <strong>{selectedAttemptSummary.final_score}đ</strong>
+                              </span>
+                            </div>
+
+                            <div className="penalty-mode-chips">
+                              {PENALTY_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.mode}
+                                  type="button"
+                                  className={`penalty-chip ${penaltyMode === opt.mode ? 'active' : ''}`}
+                                  onClick={() => setPenaltyMode(opt.mode)}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {penaltyMode === 'custom' && (
+                              <div className="penalty-custom-row">
+                                <label htmlFor="custom-penalty-panel">Số điểm trừ tùy chỉnh:</label>
+                                <input
+                                  id="custom-penalty-panel"
+                                  type="number"
+                                  step="0.25"
+                                  min={0}
+                                  max={preview.maxDeduct}
+                                  className="form-input-custom penalty-custom-input"
+                                  placeholder={`0 – ${preview.maxDeduct} điểm (vd: 1.5)`}
+                                  value={customPenaltyInput}
+                                  onChange={(e) => setCustomPenaltyInput(e.target.value)}
+                                />
+                              </div>
+                            )}
+
+                            <div className={`penalty-preview-line ${preview.error ? 'has-error' : ''}`}>
+                              {preview.error ? (
+                                <span>{preview.error}</span>
+                              ) : (
+                                <span>
+                                  Dự kiến khi áp dụng: <strong>{selectedAttemptSummary.raw_score}đ</strong>{' '}
+                                  − <strong className="text-danger">{preview.penalty}đ</strong> ={' '}
+                                  <strong>
+                                    {preview.finalScore}/{selectedAttemptSummary.max_score}đ
+                                  </strong>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       <input
                         type="text"
                         className="form-input-custom"
@@ -869,9 +1167,10 @@ export const ExamViolationsPage: React.FC = () => {
                           type="button"
                           className="verdict-chip clean"
                           disabled={savingVerdict}
+                          title="Đặt trạng thái Hợp lệ và khôi phục điểm gốc (0đ trừ)"
                           onClick={() => void handleAttemptVerdict('clean')}
                         >
-                          ✓ Hợp lệ
+                          ✓ Hợp lệ (Khôi phục)
                         </button>
                         <button
                           type="button"
@@ -887,7 +1186,7 @@ export const ExamViolationsPage: React.FC = () => {
                           disabled={savingVerdict}
                           onClick={() => void handleAttemptVerdict('confirmed_cheating')}
                         >
-                          ✕ Gian lận
+                          ✕ Gian lận & Lưu điểm
                         </button>
                       </div>
                     </div>
@@ -1069,6 +1368,83 @@ export const ExamViolationsPage: React.FC = () => {
                         onChange={(e) => setModalReviewNote(e.target.value)}
                       />
                     </div>
+
+                    {evidenceAttemptSummary && (() => {
+                      const modalPreview =
+                        modalPenaltyMode === 'keep'
+                          ? null
+                          : computePenaltyPreview(
+                              evidenceAttemptSummary.raw_score,
+                              evidenceAttemptSummary.max_score,
+                              modalPenaltyMode,
+                              modalCustomPenalty,
+                            );
+                      return (
+                        <div className="modal-penalty-section">
+                          <div className="modal-penalty-head">
+                            <label>Trừ điểm bài thi khi bấm "Xác nhận vi phạm" (tùy chọn):</label>
+                            <span className="modal-penalty-current">
+                              Điểm bài làm: <strong>{evidenceAttemptSummary.raw_score}/{evidenceAttemptSummary.max_score}đ</strong>
+                              {' • '}Đang trừ:{' '}
+                              <strong className={evidenceAttemptSummary.penalty_score > 0 ? 'text-danger' : ''}>
+                                -{evidenceAttemptSummary.penalty_score}đ
+                              </strong>
+                            </span>
+                          </div>
+                          <div className="penalty-mode-chips">
+                            <button
+                              type="button"
+                              className={`penalty-chip ${modalPenaltyMode === 'keep' ? 'active' : ''}`}
+                              onClick={() => setModalPenaltyMode('keep')}
+                            >
+                              Giữ nguyên điểm
+                            </button>
+                            {PENALTY_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.mode}
+                                type="button"
+                                className={`penalty-chip ${modalPenaltyMode === opt.mode ? 'active' : ''}`}
+                                onClick={() => setModalPenaltyMode(opt.mode)}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          {modalPenaltyMode === 'custom' && modalPreview && (
+                            <div className="penalty-custom-row">
+                              <label htmlFor="custom-penalty-modal">Số điểm trừ tùy chỉnh:</label>
+                              <input
+                                id="custom-penalty-modal"
+                                type="number"
+                                step="0.25"
+                                min={0}
+                                max={modalPreview.maxDeduct}
+                                className="form-input-custom penalty-custom-input"
+                                placeholder={`Nhập điểm trừ (0 – ${modalPreview.maxDeduct}đ)`}
+                                value={modalCustomPenalty}
+                                onChange={(e) => setModalCustomPenalty(e.target.value)}
+                              />
+                            </div>
+                          )}
+                          {modalPreview && (
+                            <div className={`penalty-preview-line ${modalPreview.error ? 'has-error' : ''}`}>
+                              {modalPreview.error ? (
+                                <span>{modalPreview.error}</span>
+                              ) : (
+                                <span>
+                                  Điểm sau khi xác nhận vi phạm:{' '}
+                                  <strong>{evidenceAttemptSummary.raw_score}đ</strong> −{' '}
+                                  <strong className="text-danger">{modalPreview.penalty}đ</strong> ={' '}
+                                  <strong>
+                                    {modalPreview.finalScore}/{evidenceAttemptSummary.max_score}đ
+                                  </strong>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -1076,6 +1452,7 @@ export const ExamViolationsPage: React.FC = () => {
                   <button
                     type="button"
                     className="exam-btn exam-btn-outline"
+                    disabled={savingModalReview}
                     onClick={() => void handleReviewEvent(selectedEvidence, 'dismissed', modalReviewNote)}
                   >
                     <FiX size={15} /> Bỏ qua (Báo nhầm)
@@ -1083,11 +1460,16 @@ export const ExamViolationsPage: React.FC = () => {
                   <button
                     type="button"
                     className="exam-btn exam-btn-danger"
+                    disabled={savingModalReview}
                     onClick={() =>
-                      void handleReviewEvent(selectedEvidence, 'confirmed_cheating', modalReviewNote)
+                      void handleReviewEvent(selectedEvidence, 'confirmed_cheating', modalReviewNote, {
+                        mode: modalPenaltyMode,
+                        customInput: modalCustomPenalty,
+                      })
                     }
                   >
-                    <FiCheck size={15} /> Xác nhận vi phạm
+                    <FiCheck size={15} />{' '}
+                    {modalPenaltyMode === 'keep' ? 'Xác nhận vi phạm' : 'Xác nhận vi phạm & Trừ điểm'}
                   </button>
                   <button
                     type="button"

@@ -183,6 +183,20 @@ export async function getSubmittedExerciseFiles(
   );
 }
 
+export async function getSubmittedExerciseFileById(
+  fileId: number,
+  studentId: number,
+  exerciseId: number
+): Promise<SubmittedFileRow | null> {
+  return queryOne<SubmittedFileRow>(
+    `SELECT seaf.*
+     FROM submitted_exercise_attach_file seaf
+     JOIN submitted_exercises se ON seaf.submitted_exercises_id = se.id
+     WHERE seaf.id = $1 AND se.student_id = $2 AND se.exercise_id = $3`,
+    [fileId, studentId, exerciseId]
+  );
+}
+
 export async function deleteSubmittedExerciseFile(
   fileId: number,
   studentId: number,

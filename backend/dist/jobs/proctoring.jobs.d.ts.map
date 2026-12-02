@@ -1,1 +1,1 @@
-{"version":3,"file":"proctoring.jobs.d.ts","sourceRoot":"","sources":["../../src/jobs/proctoring.jobs.ts"],"names":[],"mappings":"AAQA,wBAAgB,mBAAmB,eAsBlC"}
+{"version":3,"file":"proctoring.jobs.d.ts","sourceRoot":"","sources":["../../src/jobs/proctoring.jobs.ts"],"names":[],"mappings":"AAQA,wBAAgB,mBAAmB,eA6BlC;AAED,wBAAsB,sBAAsB,IAAI,OAAO,CAAC;IACtD,aAAa,EAAE,MAAM,CAAC;IACtB,aAAa,EAAE,MAAM,CAAC;IACtB,eAAe,EAAE,MAAM,CAAC;CACzB,CAAC,CA4GD"}

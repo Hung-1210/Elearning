@@ -1,14 +1,13 @@
 import { Request, Response } from 'express';
 import * as classService from '../services/class.service.js';
 import * as authService from '../services/auth.service.js';
+import * as documentService from '../services/document.service.js';
 import { ApiResponse } from '../models/types.js';
-import path from 'path';
 import fs from 'fs';
 import xlsx from 'node-xlsx';
 import Utils from '../utils/utils.js';
 
 const p = (v: string | string[]) => parseInt(Array.isArray(v) ? v[0] : v, 10);
-const s = (v: string | string[]) => Array.isArray(v) ? v[0] : v;
 
 export async function getMyClasses(req: Request, res: Response): Promise<void> {
   try {
@@ -30,7 +29,9 @@ export async function getClassById(req: Request, res: Response): Promise<void> {
       res.status(404).json({ success: false, error: 'Không tìm thấy lớp học' });
       return;
     }
-    res.json({ success: true, data: cls } satisfies ApiResponse);
+    // Hide invite code from non-lecturer responses
+    const data = req.user?.isLecturer ? cls : { ...cls, invite_code_students: '' };
+    res.json({ success: true, data } satisfies ApiResponse);
   } catch {
     res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
   }
@@ -54,7 +55,11 @@ export async function createClass(req: Request, res: Response): Promise<void> {
 export async function updateClassName(req: Request, res: Response): Promise<void> {
   try {
     const classId = p(req.params.id);
-    const { name } = req.body;
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) {
+      res.status(400).json({ success: false, error: 'Tên lớp không được để trống' });
+      return;
+    }
     await classService.updateClassName(classId, name);
     res.json({ success: true, message: 'Cập nhật tên lớp thành công' } satisfies ApiResponse);
   } catch {
@@ -76,7 +81,11 @@ export async function toggleInviteStatus(req: Request, res: Response): Promise<v
 export async function joinClass(req: Request, res: Response): Promise<void> {
   try {
     const { userId } = req.user!;
-    const { inviteCode } = req.body;
+    const inviteCode = String(req.body?.inviteCode ?? '').trim();
+    if (!inviteCode) {
+      res.status(400).json({ success: false, error: 'Mã mời lớp học không hợp lệ' });
+      return;
+    }
     const result = await classService.joinClassWithInviteCode(userId, inviteCode);
     res.json({ success: true, data: result } satisfies ApiResponse);
   } catch {
@@ -106,18 +115,18 @@ export async function removeStudentFromClass(req: Request, res: Response): Promi
 }
 
 export async function importStudents(req: Request, res: Response): Promise<void> {
-  try {
-    const classId = p(req.params.id) || parseInt(req.body.classId, 10);
-    const filesObj = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
-    const file = (req as any).file || filesObj?.['file']?.[0];
+  const filesObj = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+  const file = (req as any).file || filesObj?.['file']?.[0];
 
+  try {
+    const classId = p(req.params.id);
     if (!file) {
       res.status(400).json({ success: false, error: 'Vui lòng tải lên file Excel' });
       return;
     }
 
     const workSheets = xlsx.parse(file.path);
-    const sheet = workSheets[0].data as (string | number)[][];
+    const sheet = (workSheets[0]?.data || []) as (string | number)[][];
     const studentIdCache: (string | number)[] = [];
     const studentsWithPasswords: { id: string | number; name: string; password: string; note: string }[] = [];
     const promises: Promise<void>[] = [];
@@ -128,7 +137,7 @@ export async function importStudents(req: Request, res: Response): Promise<void>
 
       const student = {
         id: row[0],
-        name: String(row[1]).toUpperCase(),
+        name: String(row[1] ?? '').toUpperCase(),
         password: Utils.generateRandomPassword(),
         note: '',
       };
@@ -152,28 +161,34 @@ export async function importStudents(req: Request, res: Response): Promise<void>
 
     await Promise.all(promises);
 
-    const userId = req.user!.userId;
-    const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
-    const userDir = path.join(UPLOADS_DIR, userId.toString());
-    if (!fs.existsSync(userDir)) fs.mkdirSync(userDir, { recursive: true });
-    const outputPath = path.join(userDir, `${Date.now()}-students_with_passwords.xlsx`);
+    // Build Excel buffer strictly in memory — never write plaintext passwords to disk
     const buffer = xlsx.build([{
       name: 'Học viên',
       data: [
         ['Định danh', 'Tên học viên', 'Mật khẩu', 'Ghi chú'],
-        ...studentsWithPasswords.map(s => [s.id, s.name, s.password, s.note]),
+        ...studentsWithPasswords.map((s) => [s.id, s.name, s.password, s.note]),
       ],
       options: {},
     }]);
-    fs.writeFileSync(outputPath, buffer);
 
     const cls = await classService.getClassById(classId);
-    res.download(outputPath, `Danh sách tài khoản - ${cls?.name ?? 'class'}.xlsx`, () => {
-      fs.unlinkSync(outputPath);
-      fs.unlinkSync(file.path);
-    });
+    const downloadName = `Danh sách tài khoản - ${cls?.name ?? 'class'}.xlsx`;
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(buffer));
   } catch {
     res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
+  } finally {
+    if (file?.path) {
+      await fs.promises.unlink(file.path).catch(() => {});
+    }
   }
 }
 
@@ -189,9 +204,21 @@ export async function getClassAttachFiles(req: Request, res: Response): Promise<
 
 export async function attachFile(req: Request, res: Response): Promise<void> {
   try {
+    const { userId } = req.user!;
     const classId = p(req.params.id);
-    const { docId } = req.body;
-    await classService.attachFileToClass(classId, parseInt(docId, 10));
+    const docId = parseInt(String(req.body?.docId ?? ''), 10);
+    if (!docId || Number.isNaN(docId)) {
+      res.status(400).json({ success: false, error: 'Mã tài liệu không hợp lệ' });
+      return;
+    }
+
+    const ownsDoc = await documentService.checkDocFileOwnership(userId, docId);
+    if (!ownsDoc) {
+      res.status(403).json({ success: false, error: 'Tài liệu không thuộc kho tài liệu của bạn' });
+      return;
+    }
+
+    await classService.attachFileToClass(classId, docId);
     res.json({ success: true, message: 'Đính kèm file thành công' } satisfies ApiResponse);
   } catch {
     res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
@@ -201,7 +228,11 @@ export async function attachFile(req: Request, res: Response): Promise<void> {
 export async function removeAttachFile(req: Request, res: Response): Promise<void> {
   try {
     const classId = p(req.params.id);
-    const docId = parseInt(req.body.docId, 10);
+    const docId = parseInt(String(req.body?.docId ?? ''), 10);
+    if (!docId || Number.isNaN(docId)) {
+      res.status(400).json({ success: false, error: 'Mã tài liệu không hợp lệ' });
+      return;
+    }
     await classService.removeAttachFileFromClass(classId, docId);
     res.json({ success: true, message: 'Xóa file đính kèm thành công' } satisfies ApiResponse);
   } catch {

@@ -1,4 +1,4 @@
-import api from './axios';
+import api, { API_BASE } from './axios';
 import { useAuthStore } from '../store/authStore';
 import type {
   AiGenerationJob,
@@ -8,8 +8,6 @@ import type {
   RagConversation,
   RagMessage,
 } from '../types';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
 export const aiApi = {
   // 1. Trạng thái tài liệu & gợi ý câu hỏi

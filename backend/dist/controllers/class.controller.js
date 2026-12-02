@@ -50,12 +50,11 @@ exports.attachFile = attachFile;
 exports.removeAttachFile = removeAttachFile;
 const classService = __importStar(require("../services/class.service.js"));
 const authService = __importStar(require("../services/auth.service.js"));
-const path_1 = __importDefault(require("path"));
+const documentService = __importStar(require("../services/document.service.js"));
 const fs_1 = __importDefault(require("fs"));
 const node_xlsx_1 = __importDefault(require("node-xlsx"));
 const utils_js_1 = __importDefault(require("../utils/utils.js"));
 const p = (v) => parseInt(Array.isArray(v) ? v[0] : v, 10);
-const s = (v) => Array.isArray(v) ? v[0] : v;
 async function getMyClasses(req, res) {
     try {
         const { userId, isLecturer } = req.user;
@@ -76,7 +75,9 @@ async function getClassById(req, res) {
             res.status(404).json({ success: false, error: 'Không tìm thấy lớp học' });
             return;
         }
-        res.json({ success: true, data: cls });
+        // Hide invite code from non-lecturer responses
+        const data = req.user?.isLecturer ? cls : { ...cls, invite_code_students: '' };
+        res.json({ success: true, data });
     }
     catch {
         res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
@@ -100,7 +101,11 @@ async function createClass(req, res) {
 async function updateClassName(req, res) {
     try {
         const classId = p(req.params.id);
-        const { name } = req.body;
+        const name = String(req.body?.name ?? '').trim();
+        if (!name) {
+            res.status(400).json({ success: false, error: 'Tên lớp không được để trống' });
+            return;
+        }
         await classService.updateClassName(classId, name);
         res.json({ success: true, message: 'Cập nhật tên lớp thành công' });
     }
@@ -122,7 +127,11 @@ async function toggleInviteStatus(req, res) {
 async function joinClass(req, res) {
     try {
         const { userId } = req.user;
-        const { inviteCode } = req.body;
+        const inviteCode = String(req.body?.inviteCode ?? '').trim();
+        if (!inviteCode) {
+            res.status(400).json({ success: false, error: 'Mã mời lớp học không hợp lệ' });
+            return;
+        }
         const result = await classService.joinClassWithInviteCode(userId, inviteCode);
         res.json({ success: true, data: result });
     }
@@ -152,16 +161,16 @@ async function removeStudentFromClass(req, res) {
     }
 }
 async function importStudents(req, res) {
+    const filesObj = req.files;
+    const file = req.file || filesObj?.['file']?.[0];
     try {
-        const classId = p(req.params.id) || parseInt(req.body.classId, 10);
-        const filesObj = req.files;
-        const file = req.file || filesObj?.['file']?.[0];
+        const classId = p(req.params.id);
         if (!file) {
             res.status(400).json({ success: false, error: 'Vui lòng tải lên file Excel' });
             return;
         }
         const workSheets = node_xlsx_1.default.parse(file.path);
-        const sheet = workSheets[0].data;
+        const sheet = (workSheets[0]?.data || []);
         const studentIdCache = [];
         const studentsWithPasswords = [];
         const promises = [];
@@ -171,7 +180,7 @@ async function importStudents(req, res) {
             studentIdCache.push(row[0]);
             const student = {
                 id: row[0],
-                name: String(row[1]).toUpperCase(),
+                name: String(row[1] ?? '').toUpperCase(),
                 password: utils_js_1.default.generateRandomPassword(),
                 note: '',
             };
@@ -192,29 +201,29 @@ async function importStudents(req, res) {
             studentsWithPasswords.push(student);
         }
         await Promise.all(promises);
-        const userId = req.user.userId;
-        const UPLOADS_DIR = path_1.default.join(process.cwd(), 'uploads');
-        const userDir = path_1.default.join(UPLOADS_DIR, userId.toString());
-        if (!fs_1.default.existsSync(userDir))
-            fs_1.default.mkdirSync(userDir, { recursive: true });
-        const outputPath = path_1.default.join(userDir, `${Date.now()}-students_with_passwords.xlsx`);
+        // Build Excel buffer strictly in memory — never write plaintext passwords to disk
         const buffer = node_xlsx_1.default.build([{
                 name: 'Học viên',
                 data: [
                     ['Định danh', 'Tên học viên', 'Mật khẩu', 'Ghi chú'],
-                    ...studentsWithPasswords.map(s => [s.id, s.name, s.password, s.note]),
+                    ...studentsWithPasswords.map((s) => [s.id, s.name, s.password, s.note]),
                 ],
                 options: {},
             }]);
-        fs_1.default.writeFileSync(outputPath, buffer);
         const cls = await classService.getClassById(classId);
-        res.download(outputPath, `Danh sách tài khoản - ${cls?.name ?? 'class'}.xlsx`, () => {
-            fs_1.default.unlinkSync(outputPath);
-            fs_1.default.unlinkSync(file.path);
-        });
+        const downloadName = `Danh sách tài khoản - ${cls?.name ?? 'class'}.xlsx`;
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(Buffer.from(buffer));
     }
     catch {
         res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
+    }
+    finally {
+        if (file?.path) {
+            await fs_1.default.promises.unlink(file.path).catch(() => { });
+        }
     }
 }
 async function getClassAttachFiles(req, res) {
@@ -229,9 +238,19 @@ async function getClassAttachFiles(req, res) {
 }
 async function attachFile(req, res) {
     try {
+        const { userId } = req.user;
         const classId = p(req.params.id);
-        const { docId } = req.body;
-        await classService.attachFileToClass(classId, parseInt(docId, 10));
+        const docId = parseInt(String(req.body?.docId ?? ''), 10);
+        if (!docId || Number.isNaN(docId)) {
+            res.status(400).json({ success: false, error: 'Mã tài liệu không hợp lệ' });
+            return;
+        }
+        const ownsDoc = await documentService.checkDocFileOwnership(userId, docId);
+        if (!ownsDoc) {
+            res.status(403).json({ success: false, error: 'Tài liệu không thuộc kho tài liệu của bạn' });
+            return;
+        }
+        await classService.attachFileToClass(classId, docId);
         res.json({ success: true, message: 'Đính kèm file thành công' });
     }
     catch {
@@ -241,7 +260,11 @@ async function attachFile(req, res) {
 async function removeAttachFile(req, res) {
     try {
         const classId = p(req.params.id);
-        const docId = parseInt(req.body.docId, 10);
+        const docId = parseInt(String(req.body?.docId ?? ''), 10);
+        if (!docId || Number.isNaN(docId)) {
+            res.status(400).json({ success: false, error: 'Mã tài liệu không hợp lệ' });
+            return;
+        }
         await classService.removeAttachFileFromClass(classId, docId);
         res.json({ success: true, message: 'Xóa file đính kèm thành công' });
     }

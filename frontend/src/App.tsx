@@ -2,10 +2,13 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { useLayoutStore } from './store/layoutStore';
+import { applyAppearanceToDom } from './pages/settings/settingsConfig';
 import { classApi } from './api';
+import { refreshAccessTokenSingleFlight } from './api/axios';
 
 // Pages (code-split by route to keep initial bundle small)
 import LoginPage from './pages/auth/LoginPage';
+const LandingPage = lazy(() => import('./pages/landing/LandingPage'));
 const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage'));
 const ClassPage = lazy(() => import('./pages/class/ClassPage'));
 const MeetingRoom = lazy(() => import('./pages/meeting/MeetingRoom'));
@@ -47,6 +50,12 @@ function AuthRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// Show LandingPage for visitors and DashboardPage for authenticated users at "/"
+function HomeRoute() {
+  const { isAuthenticated } = useAuthStore();
+  return isAuthenticated ? <DashboardPage /> : <LandingPage />;
+}
+
 // Join class via invite link
 function JoinClassRedirect() {
   const { inviteCode } = useParams<{ inviteCode: string }>();
@@ -82,34 +91,42 @@ function LoadingScreen() {
 }
 
 export default function App() {
-  const { setAccessToken } = useAuthStore();
-  const { theme } = useLayoutStore();
+  const { user, logout } = useAuthStore();
+  const { theme, primaryColor, sidebarBg, density, radius, loadUserPreferences } = useLayoutStore();
   const [loading, setLoading] = React.useState(true);
 
+  // Load saved appearance & notification preferences whenever logged-in user changes
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme || 'light');
-  }, [theme]);
+    loadUserPreferences(user?.userId ?? null);
+  }, [user?.userId]);
 
-  // On mount, try to refresh access token silently (uses httpOnly cookie)
+  // Apply appearance & listen to OS theme changes when theme === 'system'
   useEffect(() => {
+    const sync = () =>
+      applyAppearanceToDom({ theme, primaryColor, sidebarBg, density, radius });
+    sync();
+    if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [theme, primaryColor, sidebarBg, density, radius]);
+
+  // On mount, try to refresh access token silently using shared single-flight promise
+  useEffect(() => {
+    let active = true;
     const tryRefresh = async () => {
-      try {
-        const res = await fetch(
-          `${import.meta.env.VITE_API_URL || 'http://localhost:3001/api'}/auth/refresh`,
-          { method: 'POST', credentials: 'include' }
-        );
-        if (res.ok) {
-          const json = await res.json();
-          if (json.data?.accessToken) {
-            setAccessToken(json.data.accessToken);
-          }
-        }
-      } catch {
-        // No valid refresh token — user needs to login
+      const result = await refreshAccessTokenSingleFlight();
+      if (!active) return;
+      // Only clear persisted session on genuine 401/403 (never on transient network/restart error)
+      if (result.status === 'unauthorized') {
+        logout();
       }
       setLoading(false);
     };
-    tryRefresh();
+    void tryRefresh();
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) return <LoadingScreen />;
@@ -119,10 +136,11 @@ export default function App() {
       <Suspense fallback={<LoadingScreen />}>
         <Routes>
         {/* Public */}
+        <Route path="/welcome" element={<LandingPage />} />
         <Route path="/login" element={<AuthRoute><LoginPage /></AuthRoute>} />
 
-        {/* Protected */}
-        <Route path="/" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+        {/* Home: Landing Page for guests, Dashboard for logged-in users */}
+        <Route path="/" element={<HomeRoute />} />
         <Route path="/documents" element={<ProtectedRoute><DocumentsPage /></ProtectedRoute>} />
         <Route path="/face-profile" element={<ProtectedRoute><FaceProfilePage /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />

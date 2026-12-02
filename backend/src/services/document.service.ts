@@ -78,3 +78,29 @@ export async function checkDocOwnership(
   );
   return !!row;
 }
+
+export async function getDocWithOwner(
+  docId: number
+): Promise<{ id: number; file_name: string; doc_category_id: number; lecturer_id: number } | null> {
+  return queryOne(
+    `SELECT d.id, d.file_name, d.doc_category_id, dc.lecturer_id
+     FROM docs d
+     JOIN doc_categories dc ON d.doc_category_id = dc.id
+     WHERE d.id = $1`,
+    [docId]
+  );
+}
+
+export async function checkDocFileOwnership(
+  lecturerId: number,
+  docId: number
+): Promise<boolean> {
+  const row = await queryOne(
+    `SELECT 1
+     FROM docs d
+     JOIN doc_categories dc ON d.doc_category_id = dc.id
+     WHERE d.id = $1 AND dc.lecturer_id = $2`,
+    [docId, lecturerId]
+  );
+  return !!row;
+}
