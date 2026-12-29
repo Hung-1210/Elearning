@@ -21,6 +21,8 @@ AI/tests
 
 UI/ 
 
+backend/dist
+
 uploads/
 private-uploads/
 backend/uploads
