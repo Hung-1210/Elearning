@@ -67,7 +67,7 @@ async function ensureBankQuestionOwnership(questionId: number, lecturerId: numbe
 // ===========================================================================
 // NGÂN HÀNG CÂU HỎI — /api/classes/:classId/question-bank
 // ===========================================================================
-router.get('/classes/:classId/question-bank', requireLogin, requireClassMembership, async (req, res) => {
+router.get('/classes/:classId/question-bank', requireLogin, requireLecturer, requireClassOwnership, async (req, res) => {
   try {
     const rows = await examService.listBankQuestions(Number(req.params.classId), {
       chapter: req.query.chapter as string,
@@ -525,7 +525,7 @@ router.get('/classes/:classId/exams/student', requireLogin, requireStudent, requ
     const examIds = exams.map((e: any) => e.id);
     const attempts = examIds.length
       ? await query<any>(
-          `SELECT ea.id, ea.exam_id, ea.student_id, ea.attempt_no, ea.status, ea.submit_reason,
+        `SELECT ea.id, ea.exam_id, ea.student_id, ea.attempt_no, ea.status, ea.submit_reason,
                   ea.started_at, ea.deadline_at, ea.submitted_at, ea.total_score, ea.max_score, ea.grading_status,
                   COALESCE(ea.penalty_score, 0) AS penalty_score,
                   (SELECT COUNT(*) FROM proctoring_events pe
@@ -533,8 +533,8 @@ router.get('/classes/:classId/exams/student', requireLogin, requireStudent, requ
              FROM exam_attempts ea
             WHERE ea.student_id = $1 AND ea.exam_id = ANY($2)
             ORDER BY ea.attempt_no DESC`,
-          [studentId, examIds],
-        )
+        [studentId, examIds],
+      )
       : [];
     const now = new Date();
     const result = exams.filter((e: any) => e.status !== 'draft').map((e: any) => ({
