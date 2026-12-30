@@ -1,20 +1,23 @@
-name: elearn-gpu
+name: elearn-ai-home
 services:
   ai:
-    image: ghcr.io/hung-1210/elearn-ai:latest
+    build:
+      context: ./AI
+      args: { FLAVOR: cu130 }
     restart: unless-stopped
     gpus: all
     environment:
       AI_DEVICE: cuda
-      AI_REQUIRE_TOKEN: "1"
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN}
     volumes:
-      - ./models/hopenet_final.pth:/models/hopenet_final.pth:ro
-      - ./models/l2cs_gaze_final.pth:/models/l2cs_gaze_final.pth:ro
-      - ./models/yolov8_exam_proctor_final.pt:/models/yolov8_exam_proctor_final.pt:ro
-      - ./models/insightface:/models/insightface
+      - ./AI/hopenet_final.pth:/models/hopenet_final.pth:ro
+      - ./AI/l2cs_gaze_final.pth:/models/l2cs_gaze_final.pth:ro
+      - ./AI/yolov8_exam_proctor_final.pt:/models/yolov8_exam_proctor_final.pt:ro
+      - insightface:/models/insightface
   tunnel:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel run
     environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN}" }
+volumes:
+  insightface:
