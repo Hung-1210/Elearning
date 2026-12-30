@@ -1,0 +1,7 @@
+venv
+__pycache__
+*.pyc
+*.pth
+*.pt
+tests
+webcam_demo_all_in_one.py
