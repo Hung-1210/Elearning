@@ -33,3 +33,8 @@ ssl/
 
 plan_deploy_vps.md
 
+deploy/certbot/
+
+data/
+
+.env.gpu

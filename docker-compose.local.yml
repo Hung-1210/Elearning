@@ -1,0 +1,24 @@
+services:
+  ai:
+    build: ./AI
+    environment: { AI_DEVICE: cpu, AI_INTERNAL_TOKEN: "${AI_INTERNAL_TOKEN}" }
+    volumes:
+      - ./AI/hopenet_final.pth:/models/hopenet_final.pth:ro
+      - ./AI/l2cs_gaze_final.pth:/models/l2cs_gaze_final.pth:ro
+      - ./AI/yolov8_exam_proctor_final.pt:/models/yolov8_exam_proctor_final.pt:ro
+      - insightface:/models/insightface
+  backend:
+    environment:
+      NODE_ENV: development
+      FRONTEND_URL: http://localhost:8080
+      CORS_ORIGINS: http://localhost:8080
+      AI_SERVICE_URL: http://ai:8001
+  nginx:
+    build:
+      args: { VITE_API_URL: "http://localhost:8080/api" }
+    image: elearn-web:local
+    ports: !override [ "8080:80" ]
+    volumes: !override
+      - ./deploy/nginx/local.conf:/etc/nginx/conf.d/default.conf:ro
+volumes:
+  insightface:

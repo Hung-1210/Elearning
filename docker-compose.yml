@@ -1,0 +1,77 @@
+name: elearn
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: elearning
+      POSTGRES_USER: elearn_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Ho_Chi_Minh
+      PGTZ: Asia/Ho_Chi_Minh
+    command: [ "postgres", "-c", "timezone=Asia/Ho_Chi_Minh" ]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # chỉ chạy lần đầu, khi DB còn trống
+      - ./backend/sql/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./backend/sql/002_exam_module.sql:/docker-entrypoint-initdb.d/002.sql:ro
+      - ./backend/sql/003_audit_and_hardening.sql:/docker-entrypoint-initdb.d/003.sql:ro
+      - ./backend/sql/004_face_attendance.sql:/docker-entrypoint-initdb.d/004.sql:ro
+      - ./backend/sql/005_ai_rag.sql:/docker-entrypoint-initdb.d/005.sql:ro
+      - ./backend/sql/006_violation_penalty.sql:/docker-entrypoint-initdb.d/006.sql:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U elearn_app -d elearning" ]
+      interval: 10s
+      retries: 10
+
+  backend:
+    build: ./backend
+    image: ghcr.io/hung-1210/elearn-backend:${TAG:-latest}
+    restart: unless-stopped
+    init: true
+    env_file: ./backend/.env
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      TZ: Asia/Ho_Chi_Minh
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: elearning
+      DB_USER: elearn_app
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_SSL: "false"
+      TRUST_PROXY: "true"
+      COOKIE_SAMESITE: lax
+      FRONTEND_URL: https://${DOMAIN}
+      CORS_ORIGINS: https://${DOMAIN}
+      AI_SERVICE_URL: https://${AI_DOMAIN}
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN}
+    volumes:
+      - ./data/uploads:/app/uploads
+      - ./data/private-uploads:/app/private-uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  nginx:
+    build:
+      context: ./frontend
+      args: { VITE_API_URL: "https://${DOMAIN}/api" }
+    image: ghcr.io/hung-1210/elearn-web:${TAG:-latest}
+    restart: unless-stopped
+    ports: [ "80:80", "443:443" ]
+    environment: { DOMAIN: "${DOMAIN}" }
+    volumes:
+      - ./deploy/nginx/elearn.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/certbot/conf:/etc/letsencrypt:ro
+      - ./deploy/certbot/www:/var/www/certbot:ro
+    depends_on: [ backend ]
+
+  certbot:
+    image: certbot/certbot:latest
+    profiles: [ "tools" ]
+    volumes:
+      - ./deploy/certbot/conf:/etc/letsencrypt
+      - ./deploy/certbot/www:/var/www/certbot
+
+volumes:
+  pgdata:

@@ -1,0 +1,98 @@
+# DNS nội bộ của Docker: phân giải lại tên "backend" nếu container được tạo lại và đổi IP
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# ---- HTTP: phục vụ xác thực Let's Encrypt và chuyển sang HTTPS ----
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ---- HTTPS ----
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Upload tối đa 25 MB/tệp (multer) + phần dư cho multipart
+    client_max_body_size 30m;
+
+    # Header bảo mật cho file tĩnh (API đã có securityHeaders ở backend)
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    # PHẢI cho phép camera/micro cùng origin: thi có giám sát, điểm danh khuôn mặt, phòng Meet
+    add_header Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=()" always;
+    # Bật HSTS sau khi HTTPS đã chạy ổn định vài ngày:
+    # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    # API REST
+    location /api/ {
+        set $backend_upstream http://backend:3001;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # RAG chat trả kết quả dạng stream; xuất Excel và nạp tài liệu AI có thể lâu
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+
+    # Socket.IO: Meet signaling, /monitor, /exam-session
+    location /socket.io/ {
+        set $backend_upstream http://backend:3001;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # File build có hash trong tên: cache dài hạn
+    location /assets/ {
+        expires 1y;
+        access_log off;
+        try_files $uri =404;
+    }
+
+    # SPA fallback (React Router); index.html không cache để luôn lấy bản mới
+    location / {
+        expires -1;
+        try_files $uri $uri/ /index.html;
+    }
+}
