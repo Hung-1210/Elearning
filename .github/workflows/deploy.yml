@@ -1,0 +1,29 @@
+name: Deploy
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: read, packages: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - run: |
+          docker build -t ghcr.io/hung-1210/elearn-backend:$GITHUB_REF_NAME backend
+          docker build -t ghcr.io/hung-1210/elearn-web:$GITHUB_REF_NAME \
+            --build-arg VITE_API_URL=https://${{ vars.DOMAIN }}/api frontend
+          docker push ghcr.io/hung-1210/elearn-backend:$GITHUB_REF_NAME
+          docker push ghcr.io/hung-1210/elearn-web:$GITHUB_REF_NAME
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/key && chmod 600 ~/.ssh/key
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/key deploy@${{ secrets.VPS_HOST }} "set -e; cd /opt/elearn/app
+            git fetch --tags && git checkout $GITHUB_REF_NAME
+            sed -i 's/^TAG=.*/TAG=$GITHUB_REF_NAME/' .env
+            docker compose pull backend nginx
+            docker compose up -d postgres backend nginx"
