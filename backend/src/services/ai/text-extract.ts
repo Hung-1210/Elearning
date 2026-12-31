@@ -848,6 +848,7 @@ function extractTextFromContentStream(
               numTok += block[idx++];
             }
             if (numTok) arrItems.push(`N:${numTok}`);
+            else idx++; // bỏ qua ký tự lạ để không lặp vô hạn
           }
         }
         tokenStack.push(`A:${JSON.stringify(arrItems)}`);
