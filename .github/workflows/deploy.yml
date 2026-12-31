@@ -7,10 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - run: echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u Hung-1210 --password-stdin
       - run: |
-          docker build -t ghcr.io/hung-1210/elearn-backend:$GITHUB_REF_NAME backend
-          docker build -t ghcr.io/hung-1210/elearn-web:$GITHUB_REF_NAME \
+          docker build --provenance=false -t ghcr.io/hung-1210/elearn-backend:$GITHUB_REF_NAME backend
+          docker build --provenance=false -t ghcr.io/hung-1210/elearn-web:$GITHUB_REF_NAME \
             --build-arg VITE_API_URL=https://${{ vars.DOMAIN }}/api frontend
           docker push ghcr.io/hung-1210/elearn-backend:$GITHUB_REF_NAME
           docker push ghcr.io/hung-1210/elearn-web:$GITHUB_REF_NAME
