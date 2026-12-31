@@ -97,13 +97,13 @@ export interface ProctoringSettings {
 
 export const HEAD_PRESETS = {
   relaxed: { headYawThresholdDeg: 45, headPitchThresholdDeg: 30, headMinDurationMs: 3000 },
-  normal: { headYawThresholdDeg: 35, headPitchThresholdDeg: 25, headMinDurationMs: 2000 },
+  normal: { headYawThresholdDeg: 35, headPitchThresholdDeg: 25, headMinDurationMs: 900 },
   strict: { headYawThresholdDeg: 25, headPitchThresholdDeg: 18, headMinDurationMs: 1000 },
 } as const;
 
 export const GAZE_PRESETS = {
   relaxed: { gazeYawThresholdDeg: 26, gazePitchThresholdDeg: 30, gazeMinDurationMs: 2500 },
-  normal: { gazeYawThresholdDeg: 20, gazePitchThresholdDeg: 26, gazeMinDurationMs: 1500 },
+  normal: { gazeYawThresholdDeg: 20, gazePitchThresholdDeg: 26, gazeMinDurationMs: 900 },
   strict: { gazeYawThresholdDeg: 16, gazePitchThresholdDeg: 22, gazeMinDurationMs: 1000 },
 } as const;
 
