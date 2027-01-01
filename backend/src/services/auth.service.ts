@@ -105,7 +105,15 @@ export async function signupAndAddStudentToClass(
       [classId, existingLogin.user_id]
     );
     if (inClass) throw new Error('Học viên đã có mặt trong lớp');
-    throw new Error('Học viên đã có tài khoản từ trước');
+
+    const isStudent = await queryOne('SELECT 1 FROM students WHERE id = $1', [existingLogin.user_id]);
+    if (!isStudent) throw new Error('Không phải tài khoản sinh viên, chưa thêm');
+
+    await query(
+      'INSERT INTO classes_n_students (class_id, student_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [classId, existingLogin.user_id]
+    );
+    throw new Error('Đã có tài khoản, đã thêm vào lớp (dùng mật khẩu hiện tại)');
   }
 
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);

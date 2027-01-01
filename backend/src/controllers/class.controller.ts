@@ -145,7 +145,7 @@ export async function importStudents(req: Request, res: Response): Promise<void>
       const promise = authService
         .signupAndAddStudentToClass(student.name, String(student.id), student.password, classId)
         .catch((error: Error) => {
-          const errorMessages = ['Học viên đã có mặt trong lớp', 'Học viên đã có tài khoản từ trước'];
+          const errorMessages = ['Học viên đã có mặt trong lớp', 'Đã có tài khoản, đã thêm vào lớp (dùng mật khẩu hiện tại)', 'Không phải tài khoản sinh viên, chưa thêm'];
           const idx = errorMessages.indexOf(error.message);
           if (idx >= 0) {
             student.password = '';
@@ -187,7 +187,7 @@ export async function importStudents(req: Request, res: Response): Promise<void>
     res.status(500).json({ success: false, error: 'Lỗi máy chủ' });
   } finally {
     if (file?.path) {
-      await fs.promises.unlink(file.path).catch(() => {});
+      await fs.promises.unlink(file.path).catch(() => { });
     }
   }
 }
